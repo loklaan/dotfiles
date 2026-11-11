@@ -26,6 +26,7 @@
   openCodeServer = {{ $openCodeServer }}
   mcpproxyGate = {{ $mcpproxyGate }}
   nginxProxy = {{ $nginxProxy }}
+  brewSkip = {{ dig "brewSkip" (list) . | toJson }}
 {{- /* Machine-local tables have no prompt, so carry them across re-init whole.
        toToml renders each under its own name; prefix the headers with data.
        Init data holds only this file's values, not .chezmoidata defaults, so
