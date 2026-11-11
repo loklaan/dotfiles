@@ -20,28 +20,28 @@
 opencode = "github:anomalyco/opencode"
 
 [tools]
-"github:bitwarden/sdk" = { version = "bws-v2.1.0", exe = "bws", tag_regex = "^bws" }
+"github:bitwarden/sdk" = { version = "bws-v2.1.0", bin = "bws" }
 # No macos-x64 release asset: psastras/sarif-rs publishes only aarch64-apple-darwin
 # and x86_64-unknown-linux-gnu. Gate Intel Macs off so locked install succeeds;
 # ARM Macs and x86-64 Linux still get the pinned build.
-"github:psastras/sarif-rs" = { version = "sarif-fmt-v0.8.0", exe = "sarif-fmt", matching = "sarif-fmt", tag_regex = "^sarif-fmt", os = ["macos/arm64", "linux/x64"] }
+"github:psastras/sarif-rs" = { version = "sarif-fmt-v0.8.0", bin = "sarif-fmt", matching = "sarif-fmt", os = ["macos/arm64", "linux/x64"] }
 # RTK — Rust CLI that rewrites shell commands to compact output, saving 60-90%
 # of token spend on common dev commands (git status, ls, cargo test, etc.).
 # Installed on every machine. Its OpenCode plugin is the chezmoi-managed
 # ~/.config/opencode/plugins/rtk.ts (OpenCode 2 plugin API).
-"github:rtk-ai/rtk" = { version = "v0.50.0", exe = "rtk" }
+"github:rtk-ai/rtk" = { version = "v0.50.0", bin = "rtk" }
 # tmux's official prebuilt binary: no source build; the asdf plugin cannot build 3.7 on macOS.
 "github:tmux/tmux-builds" = "3.7c"
 # Linux only: macOS installs mcpproxy from its Homebrew cask. The lock still
 # carries every platform; `os` only gates install and activation.
-"github:smart-mcp-proxy/mcpproxy-go" = { version = "0.73.0", exe = "mcpproxy", os = ["linux"] }
+"github:smart-mcp-proxy/mcpproxy-go" = { version = "0.73.0", bin = "mcpproxy", os = ["linux"] }
 # usage — jdx's CLI shell-completion runtime. Required by pitchfork's
 # `completion` subcommand; kept next to pitchfork since they're paired.
 usage = "6.12.0"
 # No macos-x64 release asset: jdx/pitchfork publishes only aarch64-apple-darwin.
 # Intel Macs install the Homebrew formula instead (packages.darwin.x64_brews);
 # the `os` list only gates mise install/activation.
-"github:jdx/pitchfork" = { version = "2.29.0", exe = "pitchfork", os = ["macos/arm64", "linux/x64"] }
+"github:jdx/pitchfork" = { version = "2.29.0", bin = "pitchfork", os = ["macos/arm64", "linux/x64"] }
 "npm:@kitlangton/skulk" = "0.1.0"
 age = "latest"
 ast-grep = "latest"
