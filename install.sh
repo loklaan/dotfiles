@@ -44,6 +44,9 @@ fi
 #/   CONFIG_GH_USER:            Dotfiles GitHub user. (default: loklaan)
 #/   CONFIG_EMAIL:              Personal email for Git. (default: bunn@lochlan.io)
 #/   CONFIG_EMAIL_WORK:         Work email for Git. (default: lochlan@canva.com)
+#/   CONFIG_DISCARD_SOURCE_CHANGES: Optional. Set to 1 to let the source sync
+#/                              discard uncommitted changes and local commits.
+#/                              Default: refuse to reset when local work exists.
 #/
 #/ Options:
 #/   --help:                    Display this help message
@@ -245,6 +248,30 @@ main() {
   log_step "Syncing dotfiles source to origin/main and running lifecycle scripts"
   chezmoi_src="$(chezmoi source-path 2>/dev/null || echo "${HOME}/.local/share/chezmoi")"
   run_quiet git -C "$chezmoi_src" fetch origin main
+  # fetch + reset --hard self-heals a diverged clone, but it also discards
+  # uncommitted edits and commits that exist only on this machine. Refuse
+  # unless the caller opts in, so a boot-time converge cannot silently destroy
+  # local work.
+  local source_dirty source_ahead
+  source_dirty="$(git -C "$chezmoi_src" status --porcelain --untracked-files=no 2>/dev/null || true)"
+  source_ahead="$(git -C "$chezmoi_src" rev-list --count origin/main..HEAD 2>/dev/null || echo 0)"
+  if [ -n "$source_dirty" ] || [ "${source_ahead:-0}" -gt 0 ]; then
+    log_warn_step "Refusing to reset dotfiles source: local work would be lost"
+    if [ -n "$source_dirty" ]; then
+      log_warn_cont "Uncommitted changes:"
+      while IFS= read -r line; do
+        log_warn_cont "  ${line}"
+      done <<< "$source_dirty"
+    fi
+    if [ "${source_ahead:-0}" -gt 0 ]; then
+      log_warn_cont "Commits not on origin/main: ${source_ahead}"
+    fi
+    log_warn_cont "Commit and push them, or set CONFIG_DISCARD_SOURCE_CHANGES=1 to discard."
+    if [ "${CONFIG_DISCARD_SOURCE_CHANGES:-0}" != "1" ]; then
+      fatal "Aborted before resetting ${chezmoi_src}"
+    fi
+    log_warn "CONFIG_DISCARD_SOURCE_CHANGES=1 — discarding local work"
+  fi
   run_quiet git -C "$chezmoi_src" reset --hard origin/main
   local apply_session_log="${BASH_LOGGING_FILE:-}"
   CHEZMOI_SESSION_LOG="$apply_session_log" \
