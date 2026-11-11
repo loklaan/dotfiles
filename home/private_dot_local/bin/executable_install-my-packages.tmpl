@@ -142,6 +142,12 @@ main() {
   {{   $x64Brews = dig "x64_brews" (list) .packages.darwin -}}
   {{- end }}
   {{ $brews = concat $brews $x64Brews -}}
+  {{ $brewSkip := dig "brewSkip" (list) . -}}
+  {{ if $brewSkip -}}
+  {{   $kept := list -}}
+  {{   range $brews }}{{ if not (has . $brewSkip) }}{{ $kept = append $kept . }}{{ end }}{{ end -}}
+  {{   $brews = $kept -}}
+  {{ end -}}
   {{ $casks := .packages.darwin.casks -}}
 
   {{ $taps := .packages.darwin.taps -}}
@@ -269,6 +275,20 @@ EOF
 
   log_detail "Installing the mise-owned Effect v4 reference"
   run_quiet mise run effect-v4:install
+
+  # Intel Macs have no Homebrew bottles for pitchfork, and its formula build
+  # deps (node, pnpm, rust->llvm) all compile from source -- hours on a
+  # dual-core. The published crate ships its web UI and builds with the
+  # mise-managed Rust toolchain, so build the same pin here with cargo. Keep the
+  # version in step with the github:jdx/pitchfork pin in the managed mise config
+  # (that entry is gated to macos/arm64 + linux/x64, so mise never provides it
+  # on this arch).
+  {{ if ne .chezmoi.arch "arm64" -}}
+  if ! command -v pitchfork >/dev/null 2>&1; then
+    log_detail "Running 'cargo install pitchfork-cli'"
+    run_quiet cargo install pitchfork-cli --version 2.29.0 --locked --root "${HOME}/.local"
+  fi
+  {{ end -}}
 }
 
 main "$@"
