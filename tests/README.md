@@ -10,6 +10,7 @@ bash tests/tmux-resurrect-code-agents/liveness.test.sh
 deno test -A --no-check tests/tmux-resurrect-code-agents/
 bash tests/mcp-catalogue.test.sh
 bash tests/checkout-sync.test.sh
+bash tests/install-source-guard.test.sh
 bash tests/skill-reconcile.test.sh
 zsh tests/terminal-restore.test.zsh
 (for test in tests/security-integrations/*.test.sh; do
@@ -148,6 +149,15 @@ TCSA_PLUGIN=/tmp/old.ts deno test -A --no-check tests/tmux-resurrect-code-agents
 
 Against the revision that preceded the liveness contract, 7 of 9 fail. The two
 that pass are the two behaviours that were already correct.
+
+## Install source guard
+
+`install-source-guard.test.sh` runs the real `install.sh` with fake `mise`,
+`chezmoi` and `df-setup` against throwaway git repos. It proves the source sync
+still self-heals a diverged clone but refuses to `reset --hard` over tracked
+changes or commits ahead of `origin/main`, naming the files and commit count.
+`CONFIG_DISCARD_SOURCE_CHANGES=1` opts into discarding, and untracked files are
+preserved either way.
 
 ## Harness hazards
 
