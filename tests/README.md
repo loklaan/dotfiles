@@ -153,9 +153,10 @@ that pass are the two behaviours that were already correct.
 ## Install source guard
 
 `install-source-guard.test.sh` runs the real `install.sh` with fake `mise`,
-`chezmoi` and `df-setup` against throwaway git repos. It proves the source sync
-still self-heals a diverged clone but refuses to `reset --hard` over tracked
-changes or commits ahead of `origin/main`, naming the files and commit count.
+`chezmoi` and `df-setup` against throwaway git repos, in both file and piped
+(`bash -s < install.sh`) modes with no TTY. It proves the source sync still
+self-heals a diverged clone but refuses to `reset --hard` over tracked changes
+or commits ahead of `origin/main`, naming the files and commit count.
 `CONFIG_DISCARD_SOURCE_CHANGES=1` opts into discarding, and untracked files are
 preserved either way.
 

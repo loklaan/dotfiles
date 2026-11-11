@@ -68,6 +68,13 @@ run_install() {
   echo $? >"$SB/rc"
 }
 
+run_install_piped() {
+  ( cd "$SB" && env HOME="$SB/home" PATH="$SB/bin:$PATH" \
+      SRC="$SB/src" APPLIED="$SB/applied" \
+      bash -s < "$ROOT/install.sh" >"$SB/out" 2>&1 )
+  echo $? >"$SB/rc"
+}
+
 reset_src() {
   g -C "$SB/src" fetch -q origin main
   g -C "$SB/src" reset -q --hard origin/main
@@ -105,6 +112,18 @@ printf 'untracked\n' > "$SB/src/untracked.txt"
 run_install
 check "untracked file proceeds" rc_is 0
 check "untracked file survives" test -e "$SB/src/untracked.txt"
+
+reset_src
+run_install_piped
+check "piped clean proceeds" rc_is 0
+check "piped clean applies" applied
+
+reset_src
+printf 'dirty\n' >> "$SB/src/tracked.txt"
+run_install_piped
+check "piped dirty halts" rc_is 1
+check "piped dirty names the guard" said "Refusing to reset dotfiles source"
+check "piped dirty does not apply" not_applied
 
 if [ "$FAILED" -ne 0 ]; then
   printf '\ninstall-source-guard: FAILED\n'
