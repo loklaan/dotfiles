@@ -47,7 +47,7 @@ survive changes to the tools.
 | Secrets, BWS token flow, logging and redaction | [`rules/secrets-architecture.md`](.agents/rules/secrets-architecture.md) |
 | Skill sources, registry, providers, packaging | [`resources/skill-lifecycle.md`](.agents/resources/skill-lifecycle.md) |
 | MCPProxy auth, key rotation, client setup | [`resources/mcp-authentication.md`](.agents/resources/mcp-authentication.md) |
-| OpenCode 1 / OpenCode 2 coexistence, Coder sessions | [`resources/opencode-v1-v2-coexistence.md`](.agents/resources/opencode-v1-v2-coexistence.md), [`rules/agent-orchestration.md`](.agents/rules/agent-orchestration.md) |
+| OpenCode (V2) shape, sessions, Coder boxes | [`resources/opencode.md`](.agents/resources/opencode.md), [`rules/agent-orchestration.md`](.agents/rules/agent-orchestration.md) |
 | `cw migrate` between devboxes | [`resources/cw-migration.md`](.agents/resources/cw-migration.md) |
 | What the setup is for, and how to validate it | [`resources/jtbd.md`](.agents/resources/jtbd.md) |
 

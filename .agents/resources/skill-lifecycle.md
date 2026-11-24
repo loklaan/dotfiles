@@ -196,9 +196,11 @@ It is authoritative: it converges to exactly the declared children.
 - `synced` and `.trash` are Claude Code's own children: reconciliation never
   removes them and a manifest cannot claim them. The exemption match is
   case-sensitive; the manifest claim check is case-insensitive.
-- Vendor paths — `~/.claude/skills`, `~/.config/opencode/skills` and
-  `~/Library/Application Support/Otter/claude-code-user/skills` — are each a
-  single symlink to the registry. They are projections, never copies.
+- `~/.claude/skills` and
+  `~/Library/Application Support/Otter/claude-code-user/skills` are each a
+  single symlink to the registry. OpenCode reads the registry natively and needs
+  no projection; its rules arrive as `~/.config/opencode/AGENTS.md`. No vendor
+  keeps a copy.
 
 Publishing is staged and atomic: `.df-skills-link-<id>`,
 `.df-skills-archive-<id>.new` / `.old`, and `.df-skills-package-<id>-<6>`.
@@ -261,11 +263,13 @@ never disagree about the bytes.
 
 ## Diagnostics
 
-`df-setup` decodes the same observe envelope. It calls observe **without**
-`--reference`, so `reference.healthy` is always null there and the Effect v4
-remediation branch is unreachable from `df-setup`. It reports one actionable
-failure, in this precedence: ownership, then a specific source, then a specific
-provider, then registry, then packages, then reference.
+`df-setup` decodes the same observe envelope and calls observe **without**
+`--reference`, so the envelope's `reference` boundary is always null there. It
+checks the Effect v4 reference separately (`df-effect-v4-reference status`) and
+prints `Run: mise run effect-v4:install` when that is stale. For skill failures
+it reports one actionable boundary, in this precedence: ownership, then a
+specific source, then a specific provider, then registry, then packages, then
+reference.
 
 When no manifest is projected, the hook reports "Skills are disabled because no
 manifest was projected." and `df-setup` reports "No schema-2 skills manifest is

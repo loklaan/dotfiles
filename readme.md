@@ -8,7 +8,7 @@
     <img src="https://img.shields.io/badge/shell-zsh-blue?style=flat-square" alt="zsh">
     <img src="https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL-green?style=flat-square" alt="platform">
     <img src="https://img.shields.io/badge/secrets-Bitwarden-purple?style=flat-square" alt="secrets">
-    <img src="https://img.shields.io/badge/ai-Claude%20Code-orange?style=flat-square" alt="claude">
+    <img src="https://img.shields.io/badge/ai-OpenCode-orange?style=flat-square" alt="opencode">
   </p>
 </p>
 
@@ -67,6 +67,9 @@ Environment Variables:
   CONFIG_GH_USER:            Dotfiles GitHub user. (default: loklaan)
   CONFIG_EMAIL:              Personal email for Git. (default: bunn@lochlan.io)
   CONFIG_EMAIL_WORK:         Work email for Git. (default: lochlan@canva.com)
+  CONFIG_DISCARD_SOURCE_CHANGES: Optional. Set to 1 to let the source sync
+                             discard uncommitted changes and local commits.
+                             Default: refuse to reset when local work exists.
 
 Options:
   --help:                    Display this help message
@@ -111,7 +114,7 @@ Validate installation in a clean environment:
 ./install.test.sh
 ```
 
-Runs end-to-end installation test in Docker (Alpine Linux) with dummy data from `chezmoi.test.toml`.
+Runs end-to-end installation test in Docker (Ubuntu) with dummy data from `chezmoi.test.toml`.
 
 ## Secret Management
 
@@ -158,7 +161,7 @@ home/
 
 ## Code Agent Adoption
 
-Claude Code and OpenCode share a vendor-neutral set of rules and [Agent Skills](https://agentskills.io) under `~/.agents/`, with vendor-specific paths (`~/.claude/`, `~/.config/opencode/`) symlinking into it. On macOS, skills are auto-packed into zips for reuse in Claude Desktop, and are designed to port cleanly across vendors.
+Claude Code and OpenCode share a vendor-neutral set of rules and [Agent Skills](https://agentskills.io) under `~/.agents/`. OpenCode renders the shared rules into its own `AGENTS.md` and discovers `~/.agents/skills` natively; Claude Code and Otter symlink `rules/` and `skills/` into the same place, and Codex shares the MCP lanes. On macOS, skills are auto-packed into zips for reuse in Claude Desktop, and are designed to port cleanly across vendors.
 
 <p align="center">
   <picture>
@@ -183,9 +186,9 @@ fetches or resets a source, and it never re-enters chezmoi from an apply hook.
 `df-skills` treats `~/.agents/skills` as authoritative: the registry converges to
 exactly the declared children, recording derived archive trees alongside links in
 a private receipt. Two children are Claude Code's own — `synced` and `.trash` —
-so reconciliation leaves them alone and no manifest can claim them. The vendor
-paths under `~/.claude/`, `~/.config/opencode/` and Otter's support directory are
-projections into that registry, never copies.
+so reconciliation leaves them alone and no manifest can claim them. Claude Code
+and Otter symlink their `rules/` and `skills/` into `~/.agents/`, while OpenCode
+reads the registry natively. No vendor keeps a copy.
 
 Providers are the escape hatch for content that does not live in this repository.
 A provider is an explicit, mutually exclusive contract: a `command` provider is
