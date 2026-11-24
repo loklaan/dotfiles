@@ -131,7 +131,8 @@ whichever agent I open.
 shared to each vendor via symlinks. A broken symlink or an unsynced skill means an
 agent silently runs without its guardrails or tooling.
 
-**Background (see README § Code Agent Adoption):** `~/.agents/` holds the shared
+**Background (see [Code Agent Adoption](../../readme.md#code-agent-adoption) and
+the repository [`agents.md`](../../agents.md)):** `~/.agents/` holds the shared
 `rules/` and `skills/`. Vendors reach them differently:
 - `~/.claude/rules` → `~/.agents/rules`, `~/.claude/skills` → `~/.agents/skills`
 - OpenCode renders the global rules into `~/.config/opencode/AGENTS.md` and
