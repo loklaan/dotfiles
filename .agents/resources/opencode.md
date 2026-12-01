@@ -65,23 +65,80 @@ OMO; changing the pin triggers a reinstall on the next launch.
 
 ## Session history
 
-OpenCode 2 upgrades an OpenCode 1 database in place, so the unified database is
-the old `opencode.db` and no export is involved. Sessions written to
-`opencode2.db` during coexistence are merged with OpenCode's own commands:
+Three stores exist because three generations of OpenCode wrote to different
+places:
+
+| Store | Written by | Shape |
+|---|---|---|
+| `opencode.db` | 1.19, then V2 in place | unified database |
+| `opencode2.db` | the side-by-side `opencode2` daemon | SQLite, V2 schema |
+| `storage/` | 1.1.x and earlier | JSON per session, message and part |
+
+They share no session ids. Retiring a binary therefore hid its history rather
+than deleting it, so consolidation is explicit: `df-opencode-migrate`.
 
 ```bash
-opencode --standalone session export <id> > session.json   # parents before children
-opencode session import session.json
+df-opencode-migrate status            # per store: sessions, imported, pending
+df-opencode-migrate merge --dry-run   # the plan, nothing written
+df-opencode-migrate merge             # snapshot, import, verify, archive
 ```
 
+- **Database sources** are copied with their `-wal`/`-shm` and exported from the
+  copy with `OPENCODE_DB=<snapshot> opencode --standalone session export <id>`,
+  so V2's migration runner never touches the original.
+- **JSON sources** have no exporter left that can read them (1.19 reports
+  "Session not found"), so the tool rebuilds the bundle `session import`
+  accepts from the session, message and part files.
+- **Imports go through the running service**, not a private server, so the
+  process that owns the database is the only writer. A standalone import is
+  used only when the target is an explicit file (`OPENCODE_DB` set, or
+  `--standalone`), and as a fallback if the service refuses the client.
+- **Order matters.** `session import` rejects a child whose parent is absent, so
+  the tool imports parents first.
+- **`--directory` matters.** Without it the importer attaches every session to
+  the current working directory; the tool passes the recorded directory, falling
+  back to the nearest ancestor that exists.
+- **Verification is by re-query**, not exit code. A source is archived as
+  `<store>.merged-<stamp>` only after every session in it is present in the
+  target. Nothing is ever deleted.
+
+### One server, many clients
+
+OpenCode is one server plus clients: TUI, desktop, web and the CLI. A CLI
+invocation attaches to the background service recorded in
+`~/.local/state/opencode/service.json`; `--standalone` starts a private server
+instead. The client version therefore does not decide the write, only the
+protocol it speaks. `--opencode` exists for a manual run against a specific
+binary; the lifecycle script deliberately uses whatever `opencode` resolves to,
+because a per-machine override belongs in chezmoi data, not in the script.
+
+A service-connected client ignores `OPENCODE_DB` (verified: it answers "Session
+not found" for a session the file holds), which is why legacy export is
+standalone and import is not.
+
+### Import-schema limits
+
+The import schema is strict and fails in ways a converter has to know about:
+
+| Field | Behaviour |
+|---|---|
+| assistant `time.completed` | message is **silently dropped** without it |
+| assistant/info `model` | empty object rejected; an unrecorded model needs a placeholder |
+| tool `state.metadata` | required; without it the server 500s |
+| tool `state.content` | must hold at least one block |
+| tool `state.status` | only `completed` is accepted; a failed call keeps its error text in `state.error` |
+| `files`/`agents` on a user message | required, must be present even when empty |
+
+Pre-1.2 sessions recorded no model on every message and no completion
+timestamp, which is why the converter synthesises both.
+
 `run_once_after_install-072-retire-opencode1-daemon.sh.tmpl` stops the retired
-`opencode`/`opencode2` daemons and restarts `df-opencode-serve` on the V2 binary
-before the merge runs. `run_onchange_after_install-073-opencode-db-merge.sh.tmpl`
-does this once per
-machine, parents first, treats "Session already exists" as success, and renames
-the legacy file to `opencode2.db.merged` only after every session lands. Official
-V1 JSON exports cannot be imported by V2 (`Bad Request`); the database path is
-the only supported route for V1 history.
+`opencode`/`opencode2` daemons before the merge runs.
+`run_onchange_after_install-073-opencode-db-merge.sh.tmpl` is the lifecycle
+adapter: it probes with `status --json`, runs `merge` only when something is
+pending, and never fails an apply.
+
+An incomplete merge leaves every source untouched and retries on the next apply.
 
 ## Work profile
 

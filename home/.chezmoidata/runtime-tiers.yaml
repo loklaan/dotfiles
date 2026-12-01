@@ -63,6 +63,9 @@ runtimeTiers:
     - path: home/private_dot_local/bin/executable_df-opencode-cost.tmpl
       tier: runtime
       lang: deno
+    - path: home/private_dot_local/bin/executable_df-opencode-migrate
+      tier: runtime
+      lang: deno
     - path: home/private_dot_local/bin/executable_df-opencode-serve
       tier: runtime
       lang: bash

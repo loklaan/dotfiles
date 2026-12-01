@@ -1,136 +1,68 @@
 #!/usr/bin/env bash
 {{ includeTemplate "script-prelude" "opencode" }}
-# One-time merge of the retired OpenCode 2-era database into the unified one.
+# Fold every retired OpenCode session store into the unified database.
 #
-# OpenCode 1 and OpenCode 2 kept separate SQLite files. OpenCode 2 now owns the
-# default path (~/.local/share/opencode/opencode.db), and its own migration
-# runner upgrades an OpenCode 1 database in place, so the only remaining data is
-# the sessions written to opencode2.db while both binaries were installed.
+# Three stores exist because three generations of OpenCode wrote to different
+# places: 1.x kept sessions as JSON under storage/, a side-by-side daemon wrote
+# opencode2.db, and the unified database only ever grew from whichever binary
+# owned it at the time. They share no session ids, so retiring a binary hid its
+# history instead of deleting it.
 #
-# The merge uses OpenCode's own surface only: `session export` reads the legacy
-# file and `session import` writes through the running server (or a standalone
-# process when no daemon is enabled). Sessions are exported parents-first so
-# subagent parentage survives; imports are idempotent because a re-run reports
-# "Session already exists" for anything already merged.
+# The work lives in df-opencode-migrate. It snapshots each store, converts the
+# pre-1.2 JSON transcripts into the bundle shape `session import` accepts,
+# imports parents-first, verifies every id in the target, and archives a source
+# as `*.merged-<stamp>` only after the whole store lands. Nothing is deleted,
+# and a second run is a no-op because the sources are gone.
 #
-# The legacy file is renamed to opencode2.db.merged when every session lands.
-# That is also the idempotency key: a re-run no-ops.
-#
-# run_onchange: re-runs only when this script or the mise lock changes, and the
-# rename guard makes it a no-op after a clean merge.
+# This script is the lifecycle adapter and nothing else: guard, run, report. It
+# never fails an apply. An incomplete merge leaves every source untouched and
+# retries on the next apply.
 
 export PATH="${HOME}/.local/share/mise/shims:${PATH}"
 
-readonly DATA="${HOME}/.local/share/opencode"
-readonly STATE="${HOME}/.local/state/opencode"
-readonly LEGACY="${DATA}/opencode2.db"
-readonly TARGET="${DATA}/opencode.db"
-
-mode=""
-work=""
-
-cleanup() {
-  # Never return non-zero: the EXIT trap's status becomes the script's status
-  # under `set -e`, so a false test here fails an otherwise successful merge.
-  [ -z "$work" ] || rm -rf "$work"
-}
-trap cleanup EXIT
-
-# Opens TARGET so OpenCode's migrations run, and proves the server is reachable.
-detect_mode() {
-  if opencode session list >/dev/null 2>&1; then
-    mode="service"
-  elif opencode --standalone session list >/dev/null 2>&1; then
-    mode="standalone"
-  fi
-}
-
-import_session() {
-  local file="$1" output
-  if [ "$mode" = "service" ]; then
-    output=$(opencode session import "$file" 2>&1) && return 0
-  else
-    output=$(opencode --standalone session import "$file" 2>&1) && return 0
-  fi
-  case "$output" in
-    *"Session already exists"*) return 0 ;;
-  esac
-  printf '%s\n' "$output" >&2
-  return 1
-}
-
-legacy_session_ids() {
-  node -e '
-    const { DatabaseSync } = require("node:sqlite");
-    const db = new DatabaseSync(process.argv[1], { readOnly: true });
-    const rows = db
-      .prepare("select id from session_v2 order by (parent_id is not null), time_created, id")
-      .all();
-    for (const row of rows) console.log(row.id);
-    db.close();
-  ' "$LEGACY"
+pending_legacy_sessions() {
+  local report
+  # Without jq the probe cannot answer; let merge decide (it no-ops when there
+  # is nothing to do) rather than silently skipping the migration forever.
+  command -v jq >/dev/null 2>&1 || return 0
+  report="$(df-opencode-migrate status --json 2>/dev/null)" || return 2
+  printf '%s' "$report" |
+    jq -e 'any(.stores[]; .present < .sessions)' >/dev/null 2>&1
 }
 
 main() {
-  [ -f "$LEGACY" ] || return 0
-
-  if ! command -v opencode >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
-    log_detail "opencode or node not on PATH; leaving ${LEGACY} for the next apply"
+  if ! command -v df-opencode-migrate >/dev/null 2>&1; then
+    log_detail "df-opencode-migrate not on PATH; legacy sessions left for the next apply"
+    return 0
+  fi
+  if ! command -v opencode >/dev/null 2>&1; then
+    log_detail "opencode not on PATH; legacy sessions left for the next apply"
     return 0
   fi
 
-  detect_mode
-  if [ -z "$mode" ]; then
-    log_warn "OpenCode cannot open ${TARGET}; leaving ${LEGACY} for the next apply"
+  # Cheap read-only probe first: a machine with no legacy store, or one whose
+  # store is fully imported, never pays for the import path.
+  local probe=0
+  pending_legacy_sessions || probe=$?
+  case "$probe" in
+    0) ;;
+    1)
+      log_detail "No legacy sessions pending"
+      return 0
+      ;;
+    *)
+      log_detail "Could not inspect legacy session stores; leaving them for the next apply"
+      return 0
+      ;;
+  esac
+
+  log_step "Merging legacy OpenCode sessions"
+  if ! df-opencode-migrate merge; then
+    log_warn "Legacy session merge incomplete; every source is untouched"
+    log_warn_cont "Re-run: df-opencode-migrate merge"
     return 0
   fi
-
-  local ids
-  if ! ids=$(legacy_session_ids); then
-    log_warn "Could not read session ids from ${LEGACY}; leaving it in place"
-    return 0
-  fi
-  [ -n "$ids" ] || {
-    log_detail "Legacy database has no sessions; archiving it"
-    mv "$LEGACY" "${LEGACY}.merged"
-    for suffix in -wal -shm; do
-      [ -f "${LEGACY}${suffix}" ] && mv "${LEGACY}${suffix}" "${LEGACY}${suffix}.merged"
-    done
-    return 0
-  }
-
-  local sid failed=0 merged=0
-  mkdir -p "$STATE"
-  work=$(mktemp -d "${STATE}/merge.XXXXXX")
-
-  log_step "Merging retired OpenCode 2 sessions"
-
-  while IFS= read -r sid; do
-    [ -n "$sid" ] || continue
-    if ! OPENCODE_DB="$LEGACY" opencode --standalone session export "$sid" \
-      >"${work}/${sid}.json" 2>/dev/null; then
-      log_warn "Could not export ${sid}"
-      failed=1
-      continue
-    fi
-    if import_session "${work}/${sid}.json"; then
-      merged=$((merged + 1))
-    else
-      log_warn "Could not import ${sid}"
-      failed=1
-    fi
-  done <<<"$ids"
-
-  if [ "$failed" -ne 0 ]; then
-    log_warn "Merged ${merged} session(s); ${LEGACY} kept for the next apply"
-    return 0
-  fi
-
-  mv "$LEGACY" "${LEGACY}.merged"
-  for suffix in -wal -shm; do
-    [ -f "${LEGACY}${suffix}" ] && mv "${LEGACY}${suffix}" "${LEGACY}${suffix}.merged"
-  done
-  log_detail "Merged ${merged} session(s) into ${TARGET}; archived ${LEGACY##*/} as ${LEGACY##*/}.merged"
+  log_ok "Legacy OpenCode sessions merged into the unified database"
 }
 
 main

@@ -1,0 +1,1348 @@
+#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --no-prompt --allow-run --allow-read --allow-write --allow-env
+
+// df-opencode-migrate — fold every legacy OpenCode session store into the
+// unified database (~/.local/share/opencode/opencode.db).
+//
+// WHY. Three stores exist because three generations of OpenCode wrote to
+// different places: 1.x kept sessions as JSON under storage/, a side-by-side
+// "opencode 2" daemon wrote a second SQLite file (opencode2.db), and the
+// unified database only ever grew from whichever binary owned it at the time.
+// They share no session ids, so retiring a binary does not delete its sessions
+// — it hides them. This tool is how they become visible again.
+//
+// HOW. OpenCode's own surface only. "session export" reads a legacy DATABASE
+// when OPENCODE_DB points at it; "session import" writes the bundle back. No
+// exporter still exists that can read the JSON store (1.19.0 reports "Session
+// not found"), so this tool rebuilds the import bundle from storage/ files:
+// session + message + part JSON, in the shape a live export produces.
+//
+// SAFETY.
+//   - Sources are never written. A database source is snapshotted with
+//     VACUUM INTO and exported from that snapshot; the target is snapshotted
+//     before the first import.
+//   - Nothing is deleted. Sources are renamed to *.merged-<stamp> only after
+//     every session is verified present in the target.
+//   - Idempotent. An already-imported session answers "Session already exists";
+//     a re-run skips every id the target already holds.
+//   - Parents before children. Import rejects a child whose parent is absent,
+//     so ordering is load-bearing, not cosmetic.
+//   - --dry-run writes nothing and spawns nothing: it reports the plan.
+//
+// Effect v4 import paths verified against effect@4.0.0.
+
+import { Console, Effect, Result, Schema } from "npm:effect@4.0.0";
+import * as FileSystem from "npm:effect@4.0.0/FileSystem";
+import * as Path from "npm:effect@4.0.0/Path";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.0.0/process";
+import { Command, Flag } from "npm:effect@4.0.0/cli";
+import { DatabaseSync } from "node:sqlite";
+
+class MigrateFailure
+  extends Schema.TaggedError<MigrateFailure>()("MigrateFailure", {
+    message: Schema.String,
+  }) {}
+
+type Env =
+  | FileSystem.FileSystem
+  | Path.Path
+  | ChildProcessSpawner.ChildProcessSpawner;
+
+// --- Small pure helpers ----------------------------------------------------
+
+const asObject = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+
+const asString = (value: unknown): string =>
+  typeof value === "string" ? value : "";
+
+const asNumber = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) ? value : 0;
+
+const asArray = (value: unknown): readonly unknown[] =>
+  Array.isArray(value) ? value : [];
+
+// --- Legacy JSON model -----------------------------------------------------
+
+interface LegacySession {
+  readonly id: string;
+  readonly title: string;
+  readonly directory: string;
+  readonly projectID: string;
+  readonly parentID: string;
+  readonly created: number;
+  readonly updated: number;
+}
+
+interface LegacyMessage {
+  readonly id: string;
+  readonly role: string;
+  readonly created: number;
+  readonly agent: string;
+  readonly model: Record<string, unknown>;
+}
+
+interface LegacyPart {
+  readonly messageID: string;
+  readonly raw: Record<string, unknown>;
+}
+
+interface JsonStore {
+  readonly sessions: ReadonlyMap<string, LegacySession>;
+  readonly messages: ReadonlyMap<string, readonly LegacyMessage[]>;
+  readonly parts: ReadonlyMap<string, readonly LegacyPart[]>;
+}
+
+const parseLegacySession = (value: unknown): LegacySession | null => {
+  const session = asObject(value);
+  const id = asString(session.id);
+  if (id.length === 0) return null;
+  const time = asObject(session.time);
+  const created = asNumber(time.created);
+  return {
+    id,
+    title: asString(session.title),
+    directory: asString(session.directory),
+    projectID: asString(session.projectID),
+    parentID: asString(session.parentID) || asString(session.parent_id),
+    created,
+    updated: asNumber(time.updated) || created,
+  };
+};
+
+const parseLegacyMessage = (value: unknown): LegacyMessage | null => {
+  const message = asObject(value);
+  const id = asString(message.id);
+  if (id.length === 0) return null;
+  return {
+    id,
+    role: asString(message.role),
+    created: asNumber(asObject(message.time).created),
+    agent: asString(message.agent),
+    model: asObject(message.model),
+  };
+};
+
+const parseLegacyPart = (value: unknown): LegacyPart | null => {
+  const part = asObject(value);
+  const messageID = asString(part.messageID);
+  if (messageID.length === 0) return null;
+  return { messageID, raw: part };
+};
+
+// --- Bundle construction (pure; this is what the tests pin) ----------------
+
+interface Bundle {
+  readonly info: Record<string, unknown>;
+  readonly messages: readonly Record<string, unknown>[];
+}
+
+const fileMarker = (part: Record<string, unknown>): string => {
+  const name = asString(part.filename) || asString(part.url);
+  const mime = asString(part.mime);
+  if (name.length === 0) return "";
+  return mime.length > 0
+    ? "[file] " + name + " (" + mime + ")"
+    : "[file] " + name;
+};
+
+const textOf = (parts: readonly LegacyPart[]): string => {
+  const texts: string[] = [];
+  for (const part of parts) {
+    const type = asString(part.raw.type);
+    if (type === "text") {
+      const text = asString(part.raw.text);
+      if (text.length > 0) texts.push(text);
+    } else if (type === "file") {
+      const marker = fileMarker(part.raw);
+      if (marker.length > 0) texts.push(marker);
+    }
+  }
+  return texts.join("\n\n");
+};
+
+// Import is strict about tool state: "completed" plus a non-empty content
+// block and a metadata object is the only combination the schema accepts.
+// "error" is rejected outright, so a failed call keeps its text (and an
+// explicit error field) but loses the failed flag.
+const toolBlock = (
+  part: Record<string, unknown>,
+  fallbackCreated: number,
+): Record<string, unknown> => {
+  const state = asObject(part.state);
+  const timing = asObject(state.time);
+  const started = asNumber(timing.start) || fallbackCreated;
+  const ended = asNumber(timing.end);
+  const failed = asString(state.status) !== "completed";
+  const rawOutput = state.output ?? state.error;
+  const text = typeof rawOutput === "string"
+    ? rawOutput
+    : rawOutput === undefined || rawOutput === null
+    ? ""
+    : JSON.stringify(rawOutput);
+  const blockTime: Record<string, unknown> = { created: started };
+  if (ended > 0) blockTime.completed = ended;
+  const blockState: Record<string, unknown> = {
+    status: "completed",
+    input: asObject(state.input),
+    content: [{ type: "text", text: text.length > 0 ? text : "(no output)" }],
+    metadata: {},
+  };
+  if (failed && text.length > 0) blockState.error = text;
+  return {
+    type: "tool",
+    id: asString(part.callID) || asString(part.id),
+    name: asString(part.tool),
+    executed: false,
+    state: blockState,
+    time: blockTime,
+  };
+};
+
+const assistantContent = (
+  parts: readonly LegacyPart[],
+  fallbackCreated: number,
+): Record<string, unknown>[] => {
+  const content: Record<string, unknown>[] = [];
+  for (const part of parts) {
+    const type = asString(part.raw.type);
+    if (type === "text") {
+      const text = asString(part.raw.text);
+      if (text.length > 0) content.push({ type: "text", text });
+    } else if (type === "reasoning") {
+      const text = asString(part.raw.text);
+      if (text.length > 0) content.push({ type: "reasoning", text });
+    } else if (type === "tool") {
+      content.push(toolBlock(part.raw, fallbackCreated));
+    } else if (type === "file") {
+      const marker = fileMarker(part.raw);
+      if (marker.length > 0) content.push({ type: "text", text: marker });
+    }
+    // step-start, step-finish, patch, snapshot, compaction and subtask carry
+    // bookkeeping, not transcript. They have no destination in the bundle.
+  }
+  return content;
+};
+
+const partEnd = (part: LegacyPart): number => {
+  const timing = asObject(asObject(part.raw.state).time);
+  return asNumber(timing.end) || asNumber(timing.start);
+};
+
+const byCreatedThenId = (
+  a: { readonly created: number; readonly id: string },
+  b: { readonly created: number; readonly id: string },
+): number => a.created - b.created || a.id.localeCompare(b.id);
+
+const convertSession = (
+  session: LegacySession,
+  messages: readonly LegacyMessage[],
+  partsByMessage: ReadonlyMap<string, readonly LegacyPart[]>,
+): Bundle => {
+  const ordered = [...messages].sort(byCreatedThenId);
+  const firstAssistant = ordered.find((message) =>
+    message.role === "assistant"
+  );
+  const agent = firstAssistant?.agent ?? "build";
+  // Import rejects an empty model object. Sessions written before 1.2 did not
+  // record one on every message, so fall back to an explicit placeholder
+  // rather than fabricating a real provider.
+  const fallbackModel = { id: "unknown", providerID: "unknown" };
+  const model = firstAssistant !== undefined &&
+      Object.keys(firstAssistant.model).length > 0
+    ? firstAssistant.model
+    : fallbackModel;
+
+  const out: Record<string, unknown>[] = [];
+  for (const message of ordered) {
+    const parts = partsByMessage.get(message.id) ?? [];
+    if (message.role === "user") {
+      out.push({
+        id: message.id,
+        time: { created: message.created },
+        type: "user",
+        text: textOf(parts),
+        files: [],
+        agents: [],
+      });
+      continue;
+    }
+    if (message.role !== "assistant") continue;
+    const content = assistantContent(parts, message.created);
+    if (content.length === 0) continue;
+    out.push({
+      id: message.id,
+      // Import silently DROPS an assistant message without a completion
+      // timestamp; the transcript then loses every reply and keeps only the
+      // prompts. Fall back to the last part's end time, then to creation.
+      time: {
+        created: message.created,
+        completed: Math.max(
+          message.created,
+          ...parts.map((part) => partEnd(part) || 0),
+        ),
+      },
+      type: "assistant",
+      agent: message.agent || agent,
+      model: Object.keys(message.model).length > 0 ? message.model : model,
+      content,
+    });
+  }
+
+  const info: Record<string, unknown> = {
+    id: session.id,
+    projectID: session.projectID || "global",
+    agent,
+    model,
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    outcome: "succeeded",
+    time: { created: session.created, updated: session.updated },
+    title: session.title,
+    location: { directory: session.directory },
+  };
+  if (session.parentID.length > 0) info.parentID = session.parentID;
+
+  return { info, messages: out };
+};
+
+// --- Planning --------------------------------------------------------------
+
+interface PlannedSession {
+  readonly id: string;
+  readonly parentID: string;
+  readonly directory: string;
+  readonly title: string;
+  readonly source: "database" | "json";
+  readonly store: string;
+}
+
+// Parents first, stable within the input order. A child whose parent exists in
+// the same batch must follow it; a child whose parent is absent (already in the
+// target, or in another store processed earlier) is free to go now.
+const orderParentsFirst = <
+  T extends {
+    readonly id: string;
+    readonly parentID: string;
+  },
+>(items: readonly T[]): T[] => {
+  const remaining = [...items];
+  const known = new Set(items.map((item) => item.id));
+  const placed = new Set<string>();
+  const ordered: T[] = [];
+
+  while (remaining.length > 0) {
+    let progressed = false;
+    for (let index = 0; index < remaining.length; index++) {
+      const item = remaining[index]!;
+      const dependent = item.parentID.length > 0 && known.has(item.parentID);
+      if (!dependent || placed.has(item.parentID)) {
+        ordered.push(item);
+        placed.add(item.id);
+        remaining.splice(index, 1);
+        index--;
+        progressed = true;
+      }
+    }
+    if (!progressed) break; // a cycle: append the rest in input order
+  }
+  return ordered.concat(remaining);
+};
+
+// Candidates from the recorded directory up to the filesystem root, most
+// specific first. Import refuses a directory that does not exist, so the
+// importer walks this list until one does.
+const ancestorCandidates = (directory: string): string[] => {
+  const candidates: string[] = [];
+  let current = directory;
+  while (current.length > 0) {
+    candidates.push(current);
+    const parent = current.slice(0, Math.max(current.lastIndexOf("/"), 0));
+    if (parent.length === 0 || parent === current) break;
+    current = parent;
+  }
+  if (!candidates.includes("/")) candidates.push("/");
+  return candidates;
+};
+
+// --- Effect plumbing -------------------------------------------------------
+
+const fail = (message: string): Effect.Effect<never, MigrateFailure> =>
+  Effect.fail(new MigrateFailure({ message }));
+
+const exists = (
+  fs: FileSystem.FileSystem,
+  target: string,
+): Effect.Effect<boolean> =>
+  fs.stat(target).pipe(Effect.as(true), Effect.orElseSucceed(() => false));
+
+const readDatabaseSessions = (
+  dbPath: string,
+): Effect.Effect<readonly PlannedSession[], MigrateFailure> =>
+  Effect.try({
+    try: () => {
+      const db = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const rows = db.prepare(
+          "select id, parent_id, title, directory from session_v2",
+        ).all() as Record<string, unknown>[];
+        return rows.map((row) => ({
+          id: asString(row.id),
+          parentID: asString(row.parent_id),
+          directory: asString(row.directory),
+          title: asString(row.title),
+          source: "database" as const,
+          store: dbPath,
+        }));
+      } finally {
+        db.close();
+      }
+    },
+    catch: (cause) =>
+      new MigrateFailure({
+        message: "cannot read " + dbPath + ": " + String(cause),
+      }),
+  });
+
+const readTargetIds = (
+  dbPath: string,
+): Effect.Effect<ReadonlySet<string>, MigrateFailure> =>
+  Effect.try({
+    try: () => {
+      const db = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const rows = db.prepare("select id from session_v2").all() as Record<
+          string,
+          unknown
+        >[];
+        return new Set(rows.map((row) => asString(row.id)));
+      } finally {
+        db.close();
+      }
+    },
+    catch: (cause) =>
+      new MigrateFailure({
+        message: "cannot read " + dbPath + ": " + String(cause),
+      }),
+  });
+
+const readJsonStore = (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  root: string,
+): Effect.Effect<JsonStore, MigrateFailure> =>
+  Effect.gen(function* () {
+    const sessions = new Map<string, LegacySession>();
+    const messages = new Map<string, LegacyMessage[]>();
+    const parts = new Map<string, LegacyPart[]>();
+
+    const readJson = (file: string) =>
+      fs.readFileString(file).pipe(
+        Effect.flatMap((text) =>
+          Effect.try({
+            try: () => JSON.parse(text) as unknown,
+            catch: () =>
+              new MigrateFailure({ message: "invalid JSON: " + file }),
+          })
+        ),
+        Effect.orElseSucceed(() => null),
+      );
+
+    const subdirectories = (directory: string) =>
+      fs.readDirectory(directory).pipe(
+        Effect.map((entries) => [...entries].sort()),
+        Effect.orElseSucceed(() => [] as string[]),
+      );
+
+    const sessionRoot = path.join(root, "session");
+    for (const bucket of yield* subdirectories(sessionRoot)) {
+      for (
+        const entry of yield* subdirectories(path.join(sessionRoot, bucket))
+      ) {
+        if (!entry.endsWith(".json")) continue;
+        const parsed = parseLegacySession(
+          yield* readJson(path.join(sessionRoot, bucket, entry)),
+        );
+        if (parsed !== null) sessions.set(parsed.id, parsed);
+      }
+    }
+
+    const messageRoot = path.join(root, "message");
+    for (const sessionID of yield* subdirectories(messageRoot)) {
+      const collected: LegacyMessage[] = [];
+      for (
+        const entry of yield* subdirectories(path.join(messageRoot, sessionID))
+      ) {
+        if (!entry.endsWith(".json")) continue;
+        const parsed = parseLegacyMessage(
+          yield* readJson(path.join(messageRoot, sessionID, entry)),
+        );
+        if (parsed !== null) collected.push(parsed);
+      }
+      messages.set(sessionID, collected);
+    }
+
+    const partRoot = path.join(root, "part");
+    for (const messageID of yield* subdirectories(partRoot)) {
+      const collected: LegacyPart[] = [];
+      for (
+        const entry of yield* subdirectories(path.join(partRoot, messageID))
+      ) {
+        if (!entry.endsWith(".json")) continue;
+        const parsed = parseLegacyPart(
+          yield* readJson(path.join(partRoot, messageID, entry)),
+        );
+        if (parsed !== null) collected.push(parsed);
+      }
+      parts.set(messageID, collected);
+    }
+
+    return { sessions, messages, parts };
+  });
+
+interface StoreDescription {
+  readonly kind: "database" | "json";
+  readonly path: string;
+  readonly sessions: readonly PlannedSession[];
+  // Exactly what gets renamed when the store lands. The JSON store archives
+  // only its transcript directories: storage/ also holds plugin state and
+  // project metadata that the current app still owns.
+  readonly archivePaths: readonly string[];
+}
+
+const describeStores = (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  dataDir: string,
+): Effect.Effect<readonly StoreDescription[], MigrateFailure> =>
+  Effect.gen(function* () {
+    const databasePath = path.join(dataDir, "opencode2.db");
+    const jsonPath = path.join(dataDir, "storage");
+    const descriptions: StoreDescription[] = [];
+
+    if (yield* exists(fs, databasePath)) {
+      descriptions.push({
+        kind: "database",
+        path: databasePath,
+        sessions: yield* readDatabaseSessions(databasePath),
+        archivePaths: [
+          databasePath,
+          databasePath + "-wal",
+          databasePath + "-shm",
+        ],
+      });
+    }
+    if (yield* exists(fs, jsonPath)) {
+      const store = yield* readJsonStore(fs, path, jsonPath);
+      if (store.sessions.size > 0) {
+        const archivePaths: string[] = [];
+        for (
+          const entry of ["session", "message", "part", "todo", "session_diff"]
+        ) {
+          const candidate = path.join(jsonPath, entry);
+          if (yield* exists(fs, candidate)) archivePaths.push(candidate);
+        }
+        descriptions.push({
+          kind: "json",
+          path: jsonPath,
+          sessions: [...store.sessions.values()].map((session) => ({
+            id: session.id,
+            parentID: session.parentID,
+            directory: session.directory,
+            title: session.title,
+            source: "json" as const,
+            store: jsonPath,
+          })),
+          archivePaths,
+        });
+      }
+    }
+    return descriptions;
+  });
+
+// --- Merge -----------------------------------------------------------------
+
+interface MergeOptions {
+  readonly dataDir: string;
+  readonly stateDir: string;
+  readonly opencode: string;
+  readonly dryRun: boolean;
+  readonly keepSource: boolean;
+  // Imports normally go through the running service, so the server that owns
+  // the database is the only writer. A standalone import is for a targeted
+  // database (OPENCODE_DB set, e.g. a rehearsal or a test copy).
+  readonly standaloneImport: boolean;
+}
+
+const stampNow = (): string => new Date().toISOString().replaceAll(":", "-");
+
+// Copy a database with its write-ahead log and shared-memory index. The trio
+// is what SQLite reads, so the snapshot opens as the source would. VACUUM INTO
+// is unavailable: Deno's node:sqlite build rejects it ("too many attached
+// databases - max 0"), which is why this is a file copy and not a query.
+const snapshotDatabase = (
+  fs: FileSystem.FileSystem,
+  source: string,
+  destination: string,
+): Effect.Effect<void, MigrateFailure> =>
+  Effect.gen(function* () {
+    yield* fs.copyFile(source, destination).pipe(
+      Effect.mapError((cause) =>
+        new MigrateFailure({
+          message: "cannot snapshot " + source + ": " + String(cause),
+        })
+      ),
+    );
+    for (const suffix of ["-wal", "-shm"]) {
+      if (!(yield* exists(fs, source + suffix))) continue;
+      yield* fs.copyFile(source + suffix, destination + suffix).pipe(
+        Effect.orElseSucceed(() => undefined),
+      );
+    }
+  });
+
+// Import refuses a directory that does not exist, so fall back to the nearest
+// ancestor that does rather than losing the session.
+const resolveImportDirectory = (
+  fs: FileSystem.FileSystem,
+  requested: string,
+): Effect.Effect<string> =>
+  Effect.gen(function* () {
+    for (const candidate of ancestorCandidates(requested)) {
+      if (yield* exists(fs, candidate)) return candidate;
+    }
+    return "/";
+  });
+
+// Renaming is the only "removal" this tool performs, and only transcript
+// entries reach it: the plugin and project state under storage/ stays put.
+const archiveStores = (
+  fs: FileSystem.FileSystem,
+  stores: readonly StoreDescription[],
+  stamp: string,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    for (const store of stores) {
+      for (const entry of store.archivePaths) {
+        if (!(yield* exists(fs, entry))) continue;
+        const archived = entry + ".merged-" + stamp;
+        yield* fs.rename(entry, archived).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        yield* Console.log("  Archived " + entry + " -> " + archived);
+      }
+    }
+  });
+
+const runMerge = (options: MergeOptions) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+    const target = path.join(options.dataDir, "opencode.db");
+    if (!(yield* exists(fs, target))) {
+      return yield* fail("no unified database at " + target);
+    }
+
+    const stores = yield* describeStores(fs, path, options.dataDir);
+    if (stores.length === 0) {
+      yield* Console.log("  No legacy store found; nothing to merge.");
+      return 0;
+    }
+
+    const targetIds = yield* readTargetIds(target);
+    const seen = new Set<string>();
+    const pending: PlannedSession[] = [];
+    let skipped = 0;
+    for (const store of stores) {
+      for (const session of store.sessions) {
+        if (seen.has(session.id)) continue;
+        seen.add(session.id);
+        if (targetIds.has(session.id)) {
+          skipped++;
+          continue;
+        }
+        pending.push(session);
+      }
+    }
+
+    yield* Console.log(
+      "  Target  " + target + " (" + targetIds.size + " session(s))",
+    );
+    for (const store of stores) {
+      yield* Console.log(
+        "  Source  " + store.path + " (" + store.sessions.length +
+          " session(s))",
+      );
+    }
+    yield* Console.log(
+      "  " + pending.length + " to import, " + skipped +
+        " already present.",
+    );
+
+    const ordered = orderParentsFirst(pending);
+    if (options.dryRun) {
+      for (const session of ordered) {
+        yield* Console.log(
+          "    would import " + session.id + "  " +
+            (session.parentID.length > 0 ? "[child] " : "") +
+            session.title,
+        );
+      }
+      yield* Console.log("  Dry run; nothing written.");
+      return 0;
+    }
+
+    if (pending.length === 0) {
+      // Every legacy session is already in the target, so the stores are spent
+      // — archive them rather than leaving dead files behind.
+      yield* Console.log("  Nothing left to import.");
+      if (!options.keepSource) {
+        yield* archiveStores(fs, stores, stampNow());
+      }
+      return 0;
+    }
+
+    // Preflight the CLI before any source is touched. "session --help" lists
+    // export/import in 2.x and does not in 1.x, which a version check cannot
+    // distinguish from the dev build (0.0.0-dev-*).
+    const help = yield* spawner.string(
+      ChildProcess.make(options.opencode, ["session", "--help"], {
+        stdout: "pipe",
+        stderr: "pipe",
+      }),
+    ).pipe(Effect.result);
+    if (Result.isFailure(help)) {
+      return yield* fail(
+        "cannot run " + options.opencode + " session --help: " +
+          String(help.failure),
+      );
+    }
+    if (
+      !help.success.includes("export") || !help.success.includes("import")
+    ) {
+      return yield* fail(
+        options.opencode +
+          " has no session export/import; install OpenCode 2 before merging",
+      );
+    }
+
+    const stamp = stampNow();
+    const workDir = path.join(options.stateDir, "migrate-" + stamp);
+    const bundleDir = path.join(workDir, "bundles");
+    yield* fs.makeDirectory(bundleDir, { recursive: true }).pipe(
+      Effect.mapError((cause) =>
+        new MigrateFailure({
+          message: "cannot create " + workDir + ": " + String(cause),
+        })
+      ),
+    );
+    yield* Console.log("  Snapshot " + workDir);
+
+    yield* snapshotDatabase(fs, target, path.join(workDir, "opencode.db"));
+    const databaseSnapshots = new Map<string, string>();
+    for (const store of stores) {
+      if (store.kind !== "database") continue;
+      const snapshot = path.join(workDir, path.basename(store.path));
+      yield* snapshotDatabase(fs, store.path, snapshot);
+      databaseSnapshots.set(store.path, snapshot);
+    }
+
+    const jsonStorePath = stores.find((store) => store.kind === "json")?.path;
+    const jsonStore = jsonStorePath === undefined
+      ? null
+      : yield* readJsonStore(fs, path, jsonStorePath);
+
+    // A service is "configured" when it left its connection file behind. A
+    // stale file costs one failed import and the fallback below; probing
+    // liveness with the client would risk starting a daemon on machines that
+    // deliberately run none.
+    const serviceConfigured = yield* exists(
+      fs,
+      path.join(options.stateDir, "service.json"),
+    );
+    const viaService = !options.standaloneImport && serviceConfigured;
+    yield* Console.log(
+      viaService
+        ? "  Imports go through the running OpenCode service"
+        : "  Imports run standalone against " + target,
+    );
+
+    const importBundle = (
+      bundleFile: string,
+      directory: string,
+      standalone: boolean,
+    ) =>
+      spawner.exitCode(
+        ChildProcess.make(options.opencode, [
+          ...(standalone ? ["--standalone"] : []),
+          "session",
+          "import",
+          "--directory",
+          directory,
+          bundleFile,
+        ], { stdout: "inherit", stderr: "inherit" }),
+      ).pipe(Effect.orElseSucceed(() => 1));
+
+    const verify = (sessionID: string) =>
+      readTargetIds(target).pipe(
+        Effect.map((ids) => ids.has(sessionID)),
+        Effect.orElseSucceed(() => false),
+      );
+
+    let merged = 0;
+    const failures: string[] = [];
+
+    for (const session of ordered) {
+      const bundleFile = path.join(bundleDir, session.id + ".json");
+
+      if (session.source === "database") {
+        const snapshot = databaseSnapshots.get(session.store);
+        if (snapshot === undefined) {
+          failures.push(session.id + ": no snapshot for " + session.store);
+          continue;
+        }
+        const exported = yield* spawner.string(
+          ChildProcess.make(options.opencode, [
+            "--standalone",
+            "session",
+            "export",
+            session.id,
+          ], {
+            env: { OPENCODE_DB: snapshot },
+            stdout: "pipe",
+            stderr: "pipe",
+          }),
+        ).pipe(Effect.result);
+        if (Result.isFailure(exported)) {
+          failures.push(session.id + ": export failed");
+          yield* Console.error("  error export " + session.id);
+          continue;
+        }
+        yield* fs.writeFileString(bundleFile, exported.success).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+      } else {
+        const store = jsonStore;
+        const legacy = store?.sessions.get(session.id);
+        if (store === null || legacy === undefined) {
+          failures.push(session.id + ": missing legacy session data");
+          continue;
+        }
+        const messages = store.messages.get(session.id) ?? [];
+        const parts = new Map<string, readonly LegacyPart[]>();
+        for (const message of messages) {
+          parts.set(message.id, store.parts.get(message.id) ?? []);
+        }
+        const bundle = convertSession(legacy, messages, parts);
+        yield* fs.writeFileString(bundleFile, JSON.stringify(bundle)).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+      }
+
+      const directory = yield* resolveImportDirectory(fs, session.directory);
+      let exitCode = yield* importBundle(bundleFile, directory, !viaService);
+      if (!(yield* verify(session.id)) && viaService) {
+        // The service refused (a client newer or older than the server, or a
+        // stale connection file). Retry with a private server on the same file.
+        exitCode = yield* importBundle(bundleFile, directory, true);
+      }
+      if (!(yield* verify(session.id))) {
+        failures.push(
+          session.id + ": import exited " + exitCode + ", no row in target",
+        );
+        yield* Console.error("  error import " + session.id);
+        continue;
+      }
+      merged++;
+      yield* Console.log("    merged " + session.id + "  " + session.title);
+    }
+
+    if (failures.length > 0) {
+      yield* Console.error(
+        "\n  " + failures.length + " session(s) did not land. Sources kept " +
+          "untouched; bundles and snapshots in " + workDir,
+      );
+      for (const failure of failures) yield* Console.error("    " + failure);
+      return 1;
+    }
+
+    if (!options.keepSource) {
+      yield* archiveStores(fs, stores, stamp);
+    }
+
+    yield* fs.writeFileString(
+      path.join(options.stateDir, "opencode-session-merge.json"),
+      JSON.stringify(
+        {
+          mergedAt: new Date().toISOString(),
+          target,
+          merged,
+          archived: options.keepSource
+            ? []
+            : stores.flatMap((store) => store.archivePaths),
+          snapshot: workDir,
+        },
+        null,
+        2,
+      ) + "\n",
+    ).pipe(Effect.orElseSucceed(() => undefined));
+
+    yield* Console.log("\n  Merged " + merged + " session(s).");
+    return 0;
+  });
+
+// --- Inventory (status) ----------------------------------------------------
+
+const runStatus = (dataDir: string, asJson: boolean) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const target = path.join(dataDir, "opencode.db");
+    if (!(yield* exists(fs, target))) {
+      return yield* fail("no unified database at " + target);
+    }
+    const targetIds = yield* readTargetIds(target);
+    const stores = yield* describeStores(fs, path, dataDir);
+
+    const rows = stores.map((store) => ({
+      kind: store.kind,
+      path: store.path,
+      sessions: store.sessions.length,
+      present: store.sessions.filter((session) => targetIds.has(session.id))
+        .length,
+    }));
+
+    if (asJson) {
+      yield* Console.log(JSON.stringify(
+        {
+          target,
+          targetSessions: targetIds.size,
+          stores: rows,
+        },
+        null,
+        2,
+      ));
+      return 0;
+    }
+
+    yield* Console.log(
+      "\n  Unified database  " + target + "  (" + targetIds.size +
+        " session(s))",
+    );
+    if (rows.length === 0) {
+      yield* Console.log("  No legacy store found.\n");
+      return 0;
+    }
+    for (const row of rows) {
+      yield* Console.log(
+        "  " + row.kind.padEnd(9) + row.path + "  (" + row.sessions +
+          " session(s), " + row.present + " already imported, " +
+          (row.sessions - row.present) + " pending)",
+      );
+    }
+    yield* Console.log("");
+    return 0;
+  });
+
+// --- CLI -------------------------------------------------------------------
+
+const exitAfter = (
+  effect: Effect.Effect<number, MigrateFailure, Env>,
+): Effect.Effect<never, never, Env> =>
+  effect.pipe(
+    Effect.catchTag("MigrateFailure", (failure) =>
+      Console.error("error " + failure.message).pipe(Effect.as(1))),
+    Effect.flatMap((code) =>
+      Effect.sync(() => Deno.exit(code))
+    ),
+  ) as Effect.Effect<never, never, Env>;
+
+const homeDirectory = (): Effect.Effect<string, MigrateFailure> =>
+  Effect.sync(() => Deno.env.get("HOME") ?? "").pipe(
+    Effect.flatMap((home) =>
+      home.length > 0 ? Effect.succeed(home) : fail("HOME is not set")
+    ),
+  );
+
+const dataDirFlag = Flag.String("data-dir").pipe(
+  Flag.withDescription(
+    "OpenCode data directory (default: ~/.local/share/opencode)",
+  ),
+  Flag.withDefault(""),
+);
+const stateDirFlag = Flag.String("state-dir").pipe(
+  Flag.withDescription(
+    "OpenCode state directory (default: ~/.local/state/opencode)",
+  ),
+  Flag.withDefault(""),
+);
+const opencodeFlag = Flag.String("opencode").pipe(
+  Flag.withDescription("opencode binary to drive (default: opencode)"),
+  Flag.withDefault("opencode"),
+);
+const dryRunFlag = Flag.Boolean("dry-run").pipe(
+  Flag.withDescription("report the plan and change nothing"),
+  Flag.withDefault(false),
+);
+const keepSourceFlag = Flag.Boolean("keep-source").pipe(
+  Flag.withDescription("import without archiving the legacy stores"),
+  Flag.withDefault(false),
+);
+const standaloneFlag = Flag.Boolean("standalone").pipe(
+  Flag.withDescription(
+    "import with a private server instead of the running service",
+  ),
+  Flag.withDefault(false),
+);
+const jsonFlag = Flag.Boolean("json").pipe(
+  Flag.withDescription("emit machine-readable JSON"),
+  Flag.withDefault(false),
+);
+
+const resolveDirs = (
+  dataDir: string,
+  stateDir: string,
+): Effect.Effect<
+  { dataDir: string; stateDir: string },
+  MigrateFailure,
+  Path.Path
+> =>
+  Effect.gen(function* () {
+    const path = yield* Path.Path;
+    if (dataDir.length > 0 && stateDir.length > 0) return { dataDir, stateDir };
+    const home = yield* homeDirectory();
+    return {
+      dataDir: dataDir.length > 0
+        ? dataDir
+        : path.join(home, ".local/share/opencode"),
+      stateDir: stateDir.length > 0
+        ? stateDir
+        : path.join(home, ".local/state/opencode"),
+    };
+  });
+
+const statusCli = Command.make(
+  "status",
+  { "data-dir": dataDirFlag, json: jsonFlag },
+  ({ "data-dir": dataDir, json }) =>
+    exitAfter(
+      resolveDirs(dataDir, "").pipe(
+        Effect.flatMap((dirs) => runStatus(dirs.dataDir, json)),
+      ),
+    ),
+).pipe(
+  Command.withDescription("Report legacy stores against the unified database"),
+);
+
+const mergeCli = Command.make(
+  "merge",
+  {
+    "data-dir": dataDirFlag,
+    "state-dir": stateDirFlag,
+    opencode: opencodeFlag,
+    "dry-run": dryRunFlag,
+    "keep-source": keepSourceFlag,
+    standalone: standaloneFlag,
+  },
+  (flags) =>
+    exitAfter(
+      resolveDirs(flags["data-dir"], flags["state-dir"]).pipe(
+        Effect.flatMap((dirs) =>
+          runMerge({
+            dataDir: dirs.dataDir,
+            stateDir: dirs.stateDir,
+            opencode: flags.opencode,
+            dryRun: flags["dry-run"],
+            keepSource: flags["keep-source"],
+            // An explicit OPENCODE_DB means "this file, not whatever the
+            // service owns" — the same signal that makes a rehearsal safe.
+            standaloneImport: flags.standalone ||
+              (Deno.env.get("OPENCODE_DB") ?? "").length > 0,
+          })
+        ),
+      ),
+    ),
+).pipe(
+  Command.withDescription(
+    "Import every legacy session into the unified database",
+  ),
+);
+
+const DESCRIPTION =
+  "Fold legacy OpenCode session stores into the unified database";
+
+const USAGE = DESCRIPTION + "\n\n" +
+  "  df-opencode-migrate status [--json] [--data-dir DIR]\n" +
+  "  df-opencode-migrate merge [--dry-run] [--keep-source] [--standalone]\n" +
+  "                             [--opencode BIN]\n\n" +
+  "Never deletes. Sources are archived as *.merged-<stamp> only after every\n" +
+  "session is verified in the unified database.";
+
+const migrateCommand = Command.make(
+  "df-opencode-migrate",
+  {},
+  () =>
+    Console.error(USAGE).pipe(
+      Effect.flatMap(() => Effect.sync(() => Deno.exit(1))),
+    ),
+).pipe(
+  Command.withDescription(DESCRIPTION),
+  Command.withSubcommands([statusCli, mergeCli]),
+);
+
+if (import.meta.main) {
+  globalThis.addEventListener("unhandledrejection", (event) => {
+    event.preventDefault();
+    console.error("error uncaught rejection: " + String(event.reason));
+    Deno.exit(1);
+  });
+  globalThis.addEventListener("error", (event) => {
+    event.preventDefault();
+    console.error("error uncaught: " + String(event.message));
+    Deno.exit(1);
+  });
+
+  const NodeRuntime = await import(
+    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+  );
+  const NodeServices = await import(
+    "npm:@effect/platform-node@4.0.0/NodeServices"
+  );
+  Command.run(migrateCommand, { version: "0.0.0" }).pipe(
+    Effect.provide(NodeServices.layer),
+    NodeRuntime.runMain,
+  );
+}
+
+// === Tests ================================================================
+// deno test home/private_dot_local/bin/executable_df-opencode-migrate
+// Pure construction only: zero permission flags.
+
+const assert = (condition: boolean, message: string): void => {
+  if (!condition) throw new Error(message);
+};
+
+const legacyPart = (
+  type: string,
+  extra: Record<string, unknown> = {},
+): LegacyPart => ({ messageID: "msg_1", raw: { type, ...extra } });
+
+const baseSession = (
+  overrides: Partial<LegacySession> = {},
+): LegacySession => ({
+  id: "ses_1",
+  title: "A session",
+  directory: "/Users/example/project",
+  projectID: "project",
+  parentID: "",
+  created: 1000,
+  updated: 2000,
+  ...overrides,
+});
+
+Deno.test("unit: tool blocks carry output, status and timing", () => {
+  const bundle = convertSession(
+    baseSession(),
+    [{
+      id: "msg_1",
+      role: "assistant",
+      created: 1000,
+      agent: "build",
+      model: { id: "m", providerID: "p" },
+    }],
+    new Map([["msg_1", [
+      legacyPart("tool", {
+        id: "prt_1",
+        callID: "call_1",
+        tool: "read",
+        state: {
+          status: "completed",
+          input: { filePath: "/x" },
+          output: "contents",
+          time: { start: 1001, end: 1002 },
+        },
+      }),
+    ]]]),
+  );
+
+  const content = asArray(bundle.messages[0]!.content) as Record<
+    string,
+    unknown
+  >[];
+  const block = content[0]!;
+  assert(block.type === "tool", "expected a tool block");
+  assert(block.id === "call_1", "call id must survive");
+  assert(block.name === "read", "tool name must survive");
+  const state = asObject(block.state);
+  assert(state.status === "completed", "status must survive");
+  const output = asArray(state.content)[0] as Record<string, unknown>;
+  assert(output.text === "contents", "output must survive");
+  assert(asNumber(asObject(block.time).created) === 1001, "start time");
+  assert(asNumber(asObject(block.time).completed) === 1002, "end time");
+});
+
+Deno.test("unit: failed tool states map to error with the message", () => {
+  const bundle = convertSession(
+    baseSession(),
+    [{
+      id: "msg_1",
+      role: "assistant",
+      created: 1000,
+      agent: "build",
+      model: {},
+    }],
+    new Map([["msg_1", [
+      legacyPart("tool", {
+        id: "prt_1",
+        callID: "call_1",
+        tool: "read",
+        state: {
+          status: "error",
+          input: {},
+          error: "File not found",
+          time: { start: 1, end: 2 },
+        },
+      }),
+    ]]]),
+  );
+  const block = asArray(bundle.messages[0]!.content)[0] as Record<
+    string,
+    unknown
+  >;
+  const state = asObject(block.state);
+  assert(state.status === "completed", "import only accepts completed");
+  assert(state.error === "File not found", "error text must be kept");
+  assert(
+    (asArray(state.content)[0] as Record<string, unknown>).text ===
+      "File not found",
+    "error text must survive as content",
+  );
+});
+
+Deno.test("unit: user text joins parts and keeps file markers", () => {
+  const bundle = convertSession(
+    baseSession(),
+    [{
+      id: "msg_1",
+      role: "user",
+      created: 1000,
+      agent: "",
+      model: {},
+    }],
+    new Map([["msg_1", [
+      legacyPart("text", { text: "first" }),
+      legacyPart("text", { text: "second" }),
+      legacyPart("file", { mime: "text/plain", filename: "notes.md" }),
+    ]]]),
+  );
+  const message = bundle.messages[0]!;
+  assert(message.type === "user", "expected a user message");
+  assert(
+    message.text === "first\n\nsecond\n\n[file] notes.md (text/plain)",
+    "unexpected text: " + String(message.text),
+  );
+  assert(asArray(message.files).length === 0, "files must stay empty");
+});
+
+Deno.test("unit: bookkeeping parts never reach the bundle", () => {
+  const bundle = convertSession(
+    baseSession(),
+    [{
+      id: "msg_1",
+      role: "assistant",
+      created: 1000,
+      agent: "build",
+      model: {},
+    }],
+    new Map([["msg_1", [
+      legacyPart("step-start", { snapshot: "abc" }),
+      legacyPart("step-finish", { reason: "tool-calls" }),
+      legacyPart("patch", { hash: "abc", files: ["/x"] }),
+      legacyPart("compaction", { auto: true }),
+      legacyPart("text", { text: "kept" }),
+    ]]]),
+  );
+  const content = asArray(bundle.messages[0]!.content) as Record<
+    string,
+    unknown
+  >[];
+  assert(content.length === 1, "expected exactly one content block");
+  assert(content[0]!.text === "kept", "expected the text block");
+});
+
+Deno.test("unit: info carries parentage, location and a stable identity", () => {
+  const bundle = convertSession(
+    baseSession({ parentID: "ses_parent" }),
+    [],
+    new Map(),
+  );
+  assert(bundle.info.id === "ses_1", "id");
+  assert(bundle.info.parentID === "ses_parent", "parentID");
+  assert(
+    asObject(bundle.info.location).directory === "/Users/example/project",
+    "directory",
+  );
+  assert(asNumber(bundle.info.cost) === 0, "cost");
+  assert(asObject(bundle.info.tokens).input === 0, "tokens");
+  assert(bundle.info.outcome === "succeeded", "outcome");
+});
+
+Deno.test("unit: an orphan session omits parentID", () => {
+  const bundle = convertSession(baseSession(), [], new Map());
+  assert(!("parentID" in bundle.info), "unexpected parentID key");
+});
+
+Deno.test("unit: messages are ordered by creation time", () => {
+  const bundle = convertSession(baseSession(), [
+    { id: "msg_2", role: "user", created: 2000, agent: "", model: {} },
+    { id: "msg_1", role: "user", created: 1000, agent: "", model: {} },
+  ], new Map());
+  assert(bundle.messages[0]!.id === "msg_1", "expected msg_1 first");
+});
+
+Deno.test("unit: an empty assistant message is dropped", () => {
+  const bundle = convertSession(baseSession(), [{
+    id: "msg_1",
+    role: "assistant",
+    created: 1000,
+    agent: "build",
+    model: {},
+  }], new Map());
+  assert(bundle.messages.length === 0, "expected no messages");
+});
+
+Deno.test("unit: parents precede their children", () => {
+  const ordered = orderParentsFirst([
+    { id: "child", parentID: "parent" },
+    { id: "parent", parentID: "" },
+    { id: "grandchild", parentID: "child" },
+    { id: "orphan", parentID: "elsewhere" },
+  ]);
+  const position = new Map(ordered.map((item, index) => [item.id, index]));
+  const before = (first: string, second: string) => {
+    const a = position.get(first)!;
+    const b = position.get(second)!;
+    assert(a < b, first + " must precede " + second);
+  };
+  before("parent", "child");
+  before("child", "grandchild");
+});
+
+Deno.test("unit: a cycle cannot hang the ordering", () => {
+  const ordered = orderParentsFirst([
+    { id: "a", parentID: "b" },
+    { id: "b", parentID: "a" },
+  ]);
+  assert(ordered.length === 2, "expected both sessions");
+});
+
+Deno.test("unit: ancestors run from the leaf to the filesystem root", () => {
+  assert(
+    ancestorCandidates("/Users/example/project/deep").join("|") ===
+      "/Users/example/project/deep|/Users/example/project|/Users/example|/Users|/",
+    "unexpected candidates",
+  );
+});

@@ -98,7 +98,7 @@ Local plugins are chezmoi-managed files under
 | `home/.chezmoiscripts/run_onchange_after_install-056-pitchfork-daemons.sh.tmpl` | On config/gate change: `pitchfork boot enable`, start enabled daemons, stop disabled ones |
 | `home/.chezmoiscripts/run_once_after_install-055-retire-legacy-daemons.sh.tmpl` | One-time teardown of launchd/systemd units Pitchfork and MCPProxy.app replaced; moves running daemons onto the wrappers |
 | `home/.chezmoiscripts/run_once_after_install-072-retire-opencode1-daemon.sh.tmpl` | Cutover: stops the retired V1/`opencode2` daemons and restarts `df-opencode-serve` on the mise-managed V2 binary |
-| `home/.chezmoiscripts/run_onchange_after_install-073-opencode-db-merge.sh.tmpl` | One-time merge of retired `opencode2.db` sessions into the unified database, using `session export`/`import` |
+| `home/.chezmoiscripts/run_onchange_after_install-073-opencode-db-merge.sh.tmpl` + `home/private_dot_local/bin/executable_df-opencode-migrate` | Consolidates `opencode2.db` and the pre-1.2 JSON `storage/` sessions into the unified database: snapshot, convert, parents-first import, verify, archive |
 | `home/private_dot_local/lib/pitchfork-lifecycle.sh` | Shared Pitchfork lifecycle helpers |
 | `home/private_dot_local/bin/executable_cw` | Coder workspace CLI: `cw connect`, `cw fleet`, and `cw migrate` |
 
