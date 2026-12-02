@@ -64,7 +64,7 @@ For the Effect v4 deep dive (module docs, migration guides, annotated examples):
   process-group management. `df-effect-v4-reference` is also exempt: it
   relaunches itself with per-operation grants, so its narrow first-stage grant
   is the design.
-- Deno version: **2.9.7** (pinned in `home/private_dot_config/mise/config.toml`
+- Deno version: **2.9.8** (pinned in `home/private_dot_config/mise/config.toml`
   and its `mise.lock`)
 - Minimal grants: only add permissions the tool actually uses
 

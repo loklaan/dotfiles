@@ -31,46 +31,46 @@ opencode = "github:anomalyco/opencode"
 # ~/.config/opencode/plugins/rtk.ts (OpenCode 2 plugin API).
 "github:rtk-ai/rtk" = { version = "v0.50.0", bin = "rtk" }
 # tmux's official prebuilt binary: no source build; the asdf plugin cannot build 3.7 on macOS.
-"github:tmux/tmux-builds" = "3.7c"
+"github:tmux/tmux-builds" = "3.8"
 # Linux only: macOS installs mcpproxy from its Homebrew cask. The lock still
 # carries every platform; `os` only gates install and activation.
 "github:smart-mcp-proxy/mcpproxy-go" = { version = "0.73.0", bin = "mcpproxy", os = ["linux"] }
 # usage — jdx's CLI shell-completion runtime. Required by pitchfork's
 # `completion` subcommand; kept next to pitchfork since they're paired.
-usage = "6.12.0"
+usage = "7.4.1"
 # No macos-x64 release asset: jdx/pitchfork publishes only aarch64-apple-darwin.
 # Intel Macs install the Homebrew formula instead (packages.darwin.x64_brews);
 # the `os` list only gates mise install/activation.
-"github:jdx/pitchfork" = { version = "2.29.0", bin = "pitchfork", os = ["macos/arm64", "linux/x64"] }
+"github:jdx/pitchfork" = { version = "2.36.0", bin = "pitchfork", os = ["macos/arm64", "linux/x64"] }
 "npm:@kitlangton/skulk" = "0.1.0"
 age = "latest"
 ast-grep = "latest"
-bitwarden = "2026.9.0"
-bun = "1.4.2"
-chezmoi = "2.73.0"
+bitwarden = "2026.10.1"
+bun = "1.4.5"
+chezmoi = "2.74.2"
 claude = "latest"
-d2 = "0.9.0"
+d2 = "0.10.0"
 # No macos-x64 release asset: dandavison/delta ships no x86_64-apple-darwin
 # build. Intel Macs install the Homebrew `git-delta` formula instead
 # (packages.darwin.x64_brews); ARM Macs and x86-64 Linux use this pin.
 delta = { version = "0.19.2", os = ["macos/arm64", "linux/x64"] }
-deno = "2.9.7"
-difftastic = "0.71.0"
-fzf = "0.74.4"
+deno = "2.9.8"
+difftastic = "0.72.0"
+fzf = "0.75.0"
 gh = "latest"
-go = "1.27.1"
+go = "1.27.4"
 jq = "latest"
 yq = "latest"
 micro = "latest"
-node = "26.10.0"
+node = "26.13.1"
 # OpenCode 2. Pinned to the major line; Renovate/mise.lock own the exact build.
 opencode = "2"
 python = "3.14"
 ripgrep = "latest"
-rust = "1.98.1"
+rust = "1.100.1"
 shellcheck = "0.11.0"
-starship = "1.26.0"
-uv = "0.12.21"
+starship = "1.27.0"
+uv = "0.13.10"
 
 [env]
 DISABLE_AUTOUPDATER = "1"

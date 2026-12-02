@@ -286,7 +286,7 @@ EOF
   {{ if ne .chezmoi.arch "arm64" -}}
   if ! command -v pitchfork >/dev/null 2>&1; then
     log_detail "Running 'cargo install pitchfork-cli'"
-    run_quiet cargo install pitchfork-cli --version 2.29.0 --locked --root "${HOME}/.local"
+    run_quiet cargo install pitchfork-cli --version 2.36.0 --locked --root "${HOME}/.local"
   fi
   {{ end -}}
 }
