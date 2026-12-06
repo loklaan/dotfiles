@@ -57,8 +57,8 @@ Detailed per-topic guides are in `migration/`:
 
 ## Provenance and compatibility
 
-`@effect-v4` is the complete `Effect-TS/effect` tree at `effect@4.0.0`, commit
-`67ba4e46a11ccda0b6761578bfd22c04ae00167d`. Mise owns acquisition and verifies
+`@effect-v4` is the complete `Effect-TS/effect` tree at `effect@4.1.7`, commit
+`a941c311b27b97c58ab30cfa0eb8774f2da1baa8`. Mise owns acquisition and verifies
 the archive SHA-256 before publishing the stable reference path.
 
 First compare the project's resolved `effect` version with this pin. When they

@@ -17,14 +17,14 @@ import {
   Stdio,
   Stream,
   Terminal,
-} from "npm:effect@4.0.0";
+} from "npm:effect@4.1.7";
 import {
   FileSystem,
   layerNoop as fileSystemLayerNoop,
-} from "npm:effect@4.0.0/FileSystem";
-import { layer as pathLayer, Path } from "npm:effect@4.0.0/Path";
-import { Argument, CliConfig, Command, Flag } from "npm:effect@4.0.0/cli";
-import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.0.0/process";
+} from "npm:effect@4.1.7/FileSystem";
+import { layer as pathLayer, Path } from "npm:effect@4.1.7/Path";
+import { Argument, CliConfig, Command, Flag } from "npm:effect@4.1.7/cli";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
 
 // Shared dotfiles log renderer. At runtime this resolves from ~/.local/bin to
 // ~/.local/lib (chezmoi: home/private_dot_local/lib/df-log.ts).
@@ -2295,6 +2295,7 @@ const nativeCliTerminalLayer = (
     Terminal.make({
       columns: Effect.sync(() => detectTerminalSize(runtime).columns),
       rows: Effect.sync(() => detectTerminalSize(runtime).rows),
+      size: Effect.die("terminal size unavailable"),
       readInput: Effect.die("terminal input unavailable"),
       readLine: Effect.die("terminal input unavailable"),
       display: (value) =>
@@ -2309,6 +2310,7 @@ const cliTerminalLayer = Layer.succeed(
   Terminal.make({
     columns: Effect.succeed(80),
     rows: Effect.succeed(24),
+    size: Effect.die("terminal size unavailable"),
     readInput: Effect.die("terminal input unavailable"),
     readLine: Effect.die("terminal input unavailable"),
     display: () => Effect.void,
@@ -2348,10 +2350,10 @@ if (import.meta.main) {
   });
 
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
   Command.run(cwCli, { version: "0.0.0" }).pipe(
     Effect.catchTags({
@@ -2446,7 +2448,11 @@ const expandedForwards = (
 
 class MockChildProcessSpawner {
   readonly calls: Array<
-    { cmd: string; args: ReadonlyArray<string>; options?: RunOptions }
+    {
+      cmd: string;
+      args: ChildProcess.StandardCommand["args"];
+      options?: RunOptions;
+    }
   > = [];
   constructor(private readonly results: ReadonlyArray<CommandResult>) {}
 

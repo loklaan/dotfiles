@@ -2,29 +2,29 @@
 
 import {
   Console,
-  Crypto,
   Duration,
   Effect,
   Layer,
   Schema,
   Stream,
-} from "npm:effect@4.0.0";
-import { FileSystem } from "npm:effect@4.0.0/FileSystem";
-import * as PlatformError from "npm:effect@4.0.0/PlatformError";
-import { Path } from "npm:effect@4.0.0/Path";
-import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.0.0/process";
+} from "npm:effect@4.1.7";
+import { FileSystem } from "npm:effect@4.1.7/FileSystem";
+import * as PlatformError from "npm:effect@4.1.7/PlatformError";
+import { Path } from "npm:effect@4.1.7/Path";
+import { Digest as EffectDigest, SecureRandom } from "npm:effect@4.1.7/crypto";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
 import {
   FetchHttpClient,
   HttpClient,
   HttpClientResponse,
-} from "npm:effect@4.0.0/http";
+} from "npm:effect@4.1.7/http";
 import { fileURLToPath } from "node:url";
 import { dirname, isAbsolute, normalize, parse as parsePath } from "node:path";
 
-export const EFFECT_VERSION = "4.0.0";
-export const EFFECT_COMMIT = "67ba4e46a11ccda0b6761578bfd22c04ae00167d";
+export const EFFECT_VERSION = "4.1.7";
+export const EFFECT_COMMIT = "a941c311b27b97c58ab30cfa0eb8774f2da1baa8";
 export const ARCHIVE_SHA256 =
-  "0f31d194310b1f2211f475ed1e5de56df37322f4b21ec245d9e4f9026c6dbe3d";
+  "ff14f42256460ea70b214a5185d2541f5f62281dbf7f69270d2294928a02380a";
 export const ARCHIVE_URL =
   `https://codeload.github.com/Effect-TS/effect/tar.gz/${EFFECT_COMMIT}`;
 
@@ -39,7 +39,7 @@ const NODE_COVERAGE_ENV = "NODE_V8_COVERAGE";
 const PROCESS_ENVIRONMENT = { PATH: "/usr/bin:/bin" } as const;
 const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
 const EXPECTED_INVENTORY_DIGEST =
-  "25651b40341a65aa7a29fe915e55cf4b85ad5fc6c9a082a2d602625678909833";
+  "4a90d645f35bcb97d67d884637d77508eaaa2600454d93032928607c5fd88a8f";
 const encoder = new TextEncoder();
 
 const Digest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
@@ -194,7 +194,10 @@ const validatePackageVersion = (value: unknown) =>
     ),
   );
 const hexDigest = Effect.fn(function* (value: Uint8Array) {
-  return (yield* (yield* Crypto.Crypto).digest("SHA-256", value)).toHex();
+  return yield* (yield* EffectDigest.Digest).digestHex(
+    EffectDigest.sha256,
+    value,
+  );
 });
 const directorySync = (target: string) =>
   Effect.scoped(Effect.gen(function* () {
@@ -390,7 +393,7 @@ const collectTree = Effect.fn(function* (
   const visit = (target: string, relative: string): Effect.Effect<
     void,
     ReferenceError | PlatformError.PlatformError,
-    Crypto.Crypto | FileSystem | Path
+    EffectDigest.Digest | FileSystem | Path
   > =>
     Effect.gen(function* () {
       const info = yield* physicalInfo(target);
@@ -1024,8 +1027,8 @@ const reclaimLock = Effect.fn(function* (paths: ReferencePaths) {
 
 const acquireLock = Effect.fn(function* (paths: ReferencePaths) {
   const fs = yield* FileSystem;
-  const crypto = yield* Crypto.Crypto;
-  const token = `${Deno.pid}.${(yield* crypto.randomUUIDv4)}`;
+  const random = yield* SecureRandom.SecureRandom;
+  const token = `${Deno.pid}.${yield* random.uuidV4()}`;
   const owner: LockOwner = {
     schema: 1,
     pid: Deno.pid,
@@ -1708,10 +1711,13 @@ if (import.meta.main) {
     Deno.exit(1);
   });
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
+  );
+  const NodeCrypto = await import(
+    "npm:@effect/platform-node@4.1.7/NodeCrypto"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
   commandProgram(operation).pipe(
     Effect.catch((error) =>
@@ -1728,7 +1734,13 @@ if (import.meta.main) {
         Effect.tap(() => Effect.sync(() => Deno.exitCode = 1)),
       )
     ),
-    Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        FetchHttpClient.layer,
+      ),
+    ),
     NodeRuntime.runMain,
   );
 }
@@ -1984,8 +1996,11 @@ Deno.test({
   sanitizeOps: false,
   sanitizeResources: false,
   fn: async () => {
+    const NodeCrypto = await import(
+      "npm:@effect/platform-node@4.1.7/NodeCrypto"
+    );
     const NodeServices = await import(
-      "npm:@effect/platform-node@4.0.0/NodeServices"
+      "npm:@effect/platform-node@4.1.7/NodeServices"
     );
     const program = Effect.scoped(Effect.gen(function* () {
       const fs = yield* FileSystem;
@@ -2232,7 +2247,13 @@ Deno.test({
       assert.equal(yield* fs.readFileString(`${root}/foreign`), "preserve\n");
     }));
     await Effect.runPromise(program.pipe(
-      Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          FetchHttpClient.layer,
+        ),
+      ),
     ));
   },
 });

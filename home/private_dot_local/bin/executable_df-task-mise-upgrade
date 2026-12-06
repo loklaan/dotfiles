@@ -39,7 +39,7 @@
 //
 // Logging: `fatal` is a tiny inline helper (prints "fatal <msg>" to stderr then
 // exits 1); progress goes through df-log so the format matches every other
-// dotfiles tool. Effect v4 import paths verified against effect@4.0.0.
+// dotfiles tool. Effect v4 import paths verified against effect@4.1.7.
 
 import {
   Data,
@@ -50,9 +50,9 @@ import {
   Stdio,
   Stream,
   Terminal,
-} from "npm:effect@4.0.0";
-import { Command } from "npm:effect@4.0.0/cli";
-import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.0.0/process";
+} from "npm:effect@4.1.7";
+import { Command, TerminalCapabilities } from "npm:effect@4.1.7/cli";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
 import { setTopic, step } from "../lib/df-log.ts";
 
 setTopic("mise");
@@ -237,10 +237,10 @@ if (import.meta.main) {
   // Submodule paths, not the bare package index — see the header note on
   // --allow-env.
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
   Command.run(command, { version: "0.0.0" }).pipe(
     Effect.provide(NodeServices.layer),
@@ -335,11 +335,17 @@ const cliTestLayer = Layer.mergeAll(
   FileSystem.layerNoop({}),
   Path.layer,
   Stdio.layerTest({}),
+  Layer.succeed(TerminalCapabilities.TerminalCapabilities, {
+    canColor: false,
+    canAnimate: false,
+    canPrompt: false,
+  }),
   Layer.succeed(
     Terminal.Terminal,
     Terminal.make({
       columns: Effect.succeed(80),
       rows: Effect.succeed(24),
+      size: Effect.die("cli test: size unused"),
       readInput: Effect.die("cli test: readInput unused"),
       readLine: Effect.die("cli test: readLine unused"),
       display: () => Effect.void,

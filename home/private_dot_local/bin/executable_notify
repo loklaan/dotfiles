@@ -20,7 +20,7 @@
 // held as Redacted and never logged.
 //
 // @effect/platform-node (NodeRuntime/NodeStdio) is imported on live paths only.
-// Effect v4 import paths verified against effect@4.0.0.
+// Effect v4 import paths verified against effect@4.1.7.
 
 import {
   Config,
@@ -31,7 +31,7 @@ import {
   Redacted,
   Runtime,
   Schema,
-} from "npm:effect@4.0.0";
+} from "npm:effect@4.1.7";
 // NOTE: `effect/ai` (McpServer/Tool/Toolkit) is imported lazily inside the
 // `mcp` branch and its annotation test.
 import {
@@ -39,8 +39,8 @@ import {
   HttpClient,
   HttpClientRequest,
   HttpClientResponse,
-} from "npm:effect@4.0.0/http";
-import { Argument, Command, Flag } from "npm:effect@4.0.0/cli";
+} from "npm:effect@4.1.7/http";
+import { Argument, Command, Flag } from "npm:effect@4.1.7/cli";
 
 // ===========================================================================
 // Desktop notification (default CLI surface — the bash `notify` front)
@@ -474,7 +474,7 @@ class Pushbullet extends Context.Service<Pushbullet, {
 // MCP tools/toolkit/server layer are built lazily on the MCP path.
 const buildMcp = async () => {
   const { McpProtocol, McpServer, Tool, Toolkit } = await import(
-    "npm:effect@4.0.0/ai"
+    "npm:effect@4.1.7/ai"
   );
 
   const SendNotification = Tool.make("send_notification", {
@@ -636,7 +636,7 @@ const buildMcp = async () => {
 // commands so the CLI owns dispatch. Both keep their platform-node import lazy.
 const runMcpServer = Effect.gen(function* () {
   const NodeStdio = yield* Effect.promise(() =>
-    import("npm:@effect/platform-node@4.0.0/NodeStdio")
+    import("npm:@effect/platform-node@4.1.7/NodeStdio")
   );
   const { ServerLayer } = yield* Effect.promise(() => buildMcp());
 
@@ -716,10 +716,10 @@ if (import.meta.main) {
   });
 
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
 
   // The stdio RPC protocol interrupts the main fiber when the client closes

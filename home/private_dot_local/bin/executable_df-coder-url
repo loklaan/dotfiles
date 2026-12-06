@@ -1,4 +1,4 @@
-#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --allow-env=CODER_WORKSPACE_NAME --allow-read=/run/coder/agent.conf
+#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --allow-env=CODER_WORKSPACE_NAME,NO_COLOR,FORCE_COLOR,TERM --allow-read=/run/coder/agent.conf
 
 // df-coder-url (Deno + Effect v4). Rewrites a loopback URL into one a
 // macbook can open across Coder Connect: the host becomes <workspace>.coder and
@@ -37,8 +37,8 @@
 // injected as parameters, so the in-file tests remain hermetic and run with zero
 // permission flags.
 
-import { Console, Effect, Option } from "npm:effect@4.0.0";
-import { Argument, Command } from "npm:effect@4.0.0/cli";
+import { Console, Effect, Option } from "npm:effect@4.1.7";
+import { Argument, Command } from "npm:effect@4.1.7/cli";
 
 const DESCRIPTION =
   `Rewrites loopback URLs so they are reachable from a macbook over Coder
@@ -234,10 +234,10 @@ if (import.meta.main) {
 
   // Submodule paths, not the bare package index, preserve the named env grant.
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
   Command.run(command, { version: "0.0.0" }).pipe(
     Effect.provide(NodeServices.layer),

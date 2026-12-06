@@ -6,21 +6,22 @@ import {
   ConfigProvider,
   Console,
   Context,
-  Crypto,
   Data,
   Effect,
   Layer,
   type PlatformError,
   Record as Records,
+  Redacted,
   type Result,
   Schema,
   type Scope,
   Stream,
-} from "npm:effect@4.0.0";
-import { FileSystem } from "npm:effect@4.0.0/FileSystem";
-import { Path as PathService } from "npm:effect@4.0.0/Path";
-import { CliConfig, Command, Flag, GlobalFlag } from "npm:effect@4.0.0/cli";
-import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.0.0/process";
+} from "npm:effect@4.1.7";
+import { FileSystem } from "npm:effect@4.1.7/FileSystem";
+import { Path as PathService } from "npm:effect@4.1.7/Path";
+import { CliConfig, Command, Flag, GlobalFlag } from "npm:effect@4.1.7/cli";
+import { Digest as CryptoDigest } from "npm:effect@4.1.7/crypto";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
 import { parse as parseYaml } from "jsr:@std/yaml@1";
 
 const { Array: List, optionalKey: Optional, Literal: Tag, makeFilter: rule } =
@@ -480,18 +481,20 @@ export const loadDocument = <
     return yield* decodeContract(Schema.fromJsonString(schema), text);
   });
 export const digest = Effect.fn(function* (value: Schema.Json) {
-  const crypto = yield* Crypto.Crypto;
-  const bytes = yield* crypto.digest(
-    "SHA-256",
+  const crypto = yield* CryptoDigest.Digest;
+  return yield* crypto.digestHex(
+    CryptoDigest.sha256,
     new TextEncoder().encode(canonical(value)),
   );
-  return bytes.toHex();
 });
 const digestBytes = Effect.fn(function* (value: Uint8Array | string) {
   const bytes = typeof value === "string"
     ? new TextEncoder().encode(value)
     : value;
-  return (yield* (yield* Crypto.Crypto).digest("SHA-256", bytes)).toHex();
+  return yield* (yield* CryptoDigest.Digest).digestHex(
+    CryptoDigest.sha256,
+    bytes,
+  );
 });
 const collisionKey = (name: string) =>
   name.normalize("NFKC").toLocaleLowerCase("en-US");
@@ -621,7 +624,7 @@ type ReadStatus = Effect.fn.Return<
   BoundaryCause,
   | FileSystem
   | PathService
-  | Crypto.Crypto
+  | CryptoDigest.Digest
   | ChildProcessSpawner.ChildProcessSpawner
 >;
 const observe = (boundary: string, inspect: () => ReadStatus) =>
@@ -834,9 +837,11 @@ const executableDigest = Effect.fn(function* (
     return yield* fault("ExecutableChanged", boundary);
   }
   const fs = yield* FileSystem;
-  const crypto = yield* Crypto.Crypto;
-  return (yield* crypto.digest("SHA-256", yield* fs.readFile(executable)))
-    .toHex();
+  const crypto = yield* CryptoDigest.Digest;
+  return yield* crypto.digestHex(
+    CryptoDigest.sha256,
+    yield* fs.readFile(executable),
+  );
 });
 export const executableTargetAllowed = (root: string, target: string) =>
   root !== "/" && target.startsWith(`${root}/`);
@@ -3754,10 +3759,13 @@ if (import.meta.main) {
   });
   try {
     const NodeRuntime = await import(
-      "npm:@effect/platform-node@4.0.0/NodeRuntime"
+      "npm:@effect/platform-node@4.1.7/NodeRuntime"
+    );
+    const NodeCrypto = await import(
+      "npm:@effect/platform-node@4.1.7/NodeCrypto"
     );
     const NodeServices = await import(
-      "npm:@effect/platform-node@4.0.0/NodeServices"
+      "npm:@effect/platform-node@4.1.7/NodeServices"
     );
     const output: string[] = [];
     const config = ConfigProvider.fromEnvRecord(
@@ -3797,7 +3805,7 @@ if (import.meta.main) {
       Effect.catchCause(() =>
         Effect.sync(() => report(fault("UnexpectedDefect", "runtime")))
       ),
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest)),
       Effect.provide(OperationLock.layer),
       NodeRuntime.runMain,
     );
@@ -3811,11 +3819,11 @@ if (import.meta.main) {
 // deno test --config deno.json --allow-read=. --allow-run=chezmoi home/private_dot_local/bin/executable_df-skills
 
 import { strict as assert } from "node:assert";
-import { Fiber, Option, Sink } from "npm:effect@4.0.0";
-import * as TestFileSystem from "npm:effect@4.0.0/FileSystem";
-import * as TestPath from "npm:effect@4.0.0/Path";
-import * as TestPlatformError from "npm:effect@4.0.0/PlatformError";
-import { TestClock } from "npm:effect@4.0.0/testing";
+import { Fiber, Option, Sink } from "npm:effect@4.1.7";
+import * as TestFileSystem from "npm:effect@4.1.7/FileSystem";
+import * as TestPath from "npm:effect@4.1.7/Path";
+import * as TestPlatformError from "npm:effect@4.1.7/PlatformError";
+import { TestClock } from "npm:effect@4.1.7/testing";
 
 const hash = "a".repeat(64);
 const limits = { timeoutSeconds: 30, maxOutputBytes: 4096 };
@@ -4273,7 +4281,12 @@ for (const mode of ["success", "overflow", "timeout"] as const) {
         assert.equal(command.options.stdin, "ignore");
         assert.equal(command.options.shell, false);
         const helper = command.command === "/bin/kill";
-        if (helper) signals.push(command.args[1]);
+        if (helper) {
+          const signal = command.args[1];
+          signals.push(
+            typeof signal === "string" ? signal : Redacted.value(signal),
+          );
+        }
         const stdout = helper
           ? Stream.empty
           : Stream.make(new TextEncoder().encode("{}"));
@@ -4339,7 +4352,7 @@ Deno.test("receipt loader refuses symlink drift with a zero-permission filesyste
             type: "File",
             mode: 0o600,
             size: ByteSize.bytes(10),
-            dev: 1,
+            dev: 1n,
             mtime: none,
             atime: none,
             birthtime: none,
@@ -4583,7 +4596,7 @@ const filesystemIntegration =
 type RuntimeDependencies =
   | FileSystem
   | PathService
-  | Crypto.Crypto
+  | CryptoDigest.Digest
   | ChildProcessSpawner.ChildProcessSpawner
   | OperationLock;
 type PackageResult = Readonly<{
@@ -4661,8 +4674,11 @@ const withRegistryFixture = async (
       source: { kind: "repository" },
       package: false,
     }]);
+    const NodeCrypto = await import(
+      "npm:@effect/platform-node@4.1.7/NodeCrypto"
+    );
     const NodeServices = await import(
-      "npm:@effect/platform-node@4.0.0/NodeServices"
+      "npm:@effect/platform-node@4.1.7/NodeServices"
     );
     const run = <Value, Error>(
       effect: Effect.Effect<Value, Error, RuntimeDependencies>,
@@ -4670,7 +4686,9 @@ const withRegistryFixture = async (
       Effect.runPromise(
         effect.pipe(
           Effect.provide(OperationLock.layer),
-          Effect.provide(NodeServices.layer),
+          Effect.provide(
+            Layer.merge(NodeServices.layer, NodeCrypto.layerDigest),
+          ),
         ),
       );
     await test({

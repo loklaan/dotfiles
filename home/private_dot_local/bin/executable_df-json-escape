@@ -1,4 +1,4 @@
-#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --allow-read
+#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --allow-read --allow-env=NO_COLOR,FORCE_COLOR,TERM
 
 // json-escape (Deno + Effect v4). Escapes a JSON value for embedding in a
 // quoted key=value field string: validates the input parses as JSON, then emits
@@ -33,7 +33,7 @@
 // stdin/stdout go through Deno's own primitives wrapped in Effect, so the in-file
 // tests remain hermetic and run with zero permission flags.
 //
-// Effect v4 import paths verified against effect@4.0.0.
+// Effect v4 import paths verified against effect@4.1.7.
 
 import {
   Cause,
@@ -45,9 +45,9 @@ import {
   Path,
   Stdio,
   Terminal,
-} from "npm:effect@4.0.0";
-import { Argument, Command } from "npm:effect@4.0.0/cli";
-import { ChildProcessSpawner } from "npm:effect@4.0.0/process";
+} from "npm:effect@4.1.7";
+import { Argument, Command, TerminalCapabilities } from "npm:effect@4.1.7/cli";
+import { ChildProcessSpawner } from "npm:effect@4.1.7/process";
 
 const DESCRIPTION =
   `Escapes a JSON value for embedding in a quoted key=value field string.
@@ -242,10 +242,10 @@ if (import.meta.main) {
 
   // Submodule paths avoid the package index's environment enumeration.
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
   Command.run(command, { version: "0.0.0" }).pipe(
     Effect.provide(NodeServices.layer),
@@ -355,11 +355,17 @@ const CliTestLayer = Layer.mergeAll(
   FileSystem.layerNoop({}),
   Path.layer,
   Stdio.layerTest({}),
+  Layer.succeed(TerminalCapabilities.TerminalCapabilities, {
+    canColor: false,
+    canAnimate: false,
+    canPrompt: false,
+  }),
   Layer.succeed(
     Terminal.Terminal,
     Terminal.make({
       columns: Effect.succeed(80),
       rows: Effect.succeed(24),
+      size: Effect.die("unused"),
       readInput: Effect.die("unused"),
       readLine: Effect.die("unused"),
       display: () => Effect.void,

@@ -16,12 +16,12 @@
 // entrypoints, which provide NodeServices.layer, actually run them — and those
 // need --allow-sys=uid because node:fs reads uid via Deno node-compat.
 //
-// Effect v4 import paths verified against effect@4.0.0 and
-// @effect/platform-node@4.0.0.
+// Effect v4 import paths verified against effect@4.1.7 and
+// @effect/platform-node@4.1.7.
 
-import { Effect, Stream } from "npm:effect@4.0.0";
-import * as FileSystem from "npm:effect@4.0.0/FileSystem";
-import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.0.0/process";
+import { Effect, Stream } from "npm:effect@4.1.7";
+import * as FileSystem from "npm:effect@4.1.7/FileSystem";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
 
 // ===========================================================================
 // Process

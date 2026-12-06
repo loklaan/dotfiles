@@ -83,30 +83,30 @@ import {
   Redacted,
   Schedule,
   Schema,
-} from "npm:effect@4.0.0";
+} from "npm:effect@4.1.7";
 
 // Filesystem + path (top-level-safe):
-import { FileSystem } from "npm:effect@4.0.0/FileSystem";
-import { Path } from "npm:effect@4.0.0/Path";
+import { FileSystem } from "npm:effect@4.1.7/FileSystem";
+import { Path } from "npm:effect@4.1.7/Path";
 
 // CLI (top-level-safe):
-import { Command, Flag } from "npm:effect@4.0.0/cli";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
 
 // Area sub-paths (MCP, HTTP); their APIs are tagged @stability unstable:
-import { McpServer, Tool, Toolkit } from "npm:effect@4.0.0/ai";
+import { McpServer, Tool, Toolkit } from "npm:effect@4.1.7/ai";
 import {
   FetchHttpClient,
   HttpClient,
   HttpClientRequest,
   HttpClientResponse,
-} from "npm:effect@4.0.0/http";
+} from "npm:effect@4.1.7/http";
 
 // Node runtime — DYNAMIC SUBMODULE IMPORTS ONLY (see below):
-// const NodeRuntime = await import("npm:@effect/platform-node@4.0.0/NodeRuntime");
-// const NodeServices = await import("npm:@effect/platform-node@4.0.0/NodeServices");
+// const NodeRuntime = await import("npm:@effect/platform-node@4.1.7/NodeRuntime");
+// const NodeServices = await import("npm:@effect/platform-node@4.1.7/NodeServices");
 ```
 
-**Pin**: `npm:effect@4.0.0` + `npm:@effect/platform-node@4.0.0` — every tool in
+**Pin**: `npm:effect@4.1.7` + `npm:@effect/platform-node@4.1.7` — every tool in
 this repo pins the **same** exact version. The Effect packages share one version
 number, so a mixed tree (one tool on `4.0.0`, another on `4.0.1`) is unsupported
 and produces an inconsistent lock.
@@ -156,7 +156,7 @@ place: the root `deno.json` carries
 projects that whole `lock` object into `~/.local/bin/deno.json` (the
 `"./deno.lock"` path is relative to the config file, so at runtime it resolves
 to `~/.local/bin/deno.lock`). Tools pin **exact** specifiers
-(`npm:effect@4.0.0`, never a range), so the lock is small and stable.
+(`npm:effect@4.1.7`, never a range), so the lock is small and stable.
 
 Why frozen and not "no lock": an _unfrozen_ `deno.lock` is auto-rewritten on
 every run (a union of every version Deno has ever resolved in that cwd, pulled
@@ -206,7 +206,7 @@ three-part act.
    `effect/http`, `effect/ai`).
 
    > **`deno check` does not catch a removed npm subpath.** `effect` exports a
-   > `./*` pattern, so `npm:effect@4.0.0/unstable/cli` still resolves — to a
+   > `./*` pattern, so `npm:effect@4.1.7/unstable/cli` still resolves — to a
    > file that does not exist — and type-checks as `any`. Only running the code
    > fails. Run every tool's tests and `--help` after a bump.
 
@@ -258,6 +258,25 @@ three-part act.
    ```bash
    grep -rhoE '(npm:|jsr:)[^"]+' home/private_dot_local/bin/ home/private_dot_local/lib/ | sort -u
    ```
+
+**What the `4.1.7` bump moved under these tools** (all caught by running code,
+none by `deno check`):
+
+- `effect/Crypto` is removed. Use the family services in `effect/crypto`:
+  `Digest.Digest` with `Digest.sha256` and `digestHex`/`digest`, and
+  `SecureRandom.SecureRandom` with `uuidV4()` (formerly `Crypto.Crypto.digest`
+  returning a hash with `.toHex()`, and `randomUUIDv4`). Neither is in
+  `NodeServices.layer` any more — provide `NodeCrypto.layerDigest` or
+  `NodeCrypto.layer` from the dynamic platform-node import.
+- `File.Info.dev` is `bigint`, so noop/test `FileSystem` stat stubs need `1n`.
+- `Terminal.make` now requires a `size` queue effect; a test stub can use a
+  dying effect, as `readInput` already does.
+- `ChildProcess` args are command-line words, so a value can be a string or a
+  `Redacted` string. Template commands now reject shell syntax (`|`, `$VAR`,
+  `*`) with a `CommandLineError`. This repo uses the tuple form only.
+- `effect/cli` reads `NO_COLOR`, `FORCE_COLOR` and `TERM` through `process.env`
+  when `TerminalCapabilities` defaults (see §4); narrow `--allow-env` grants and
+  zero-permission CLI tests must account for it.
 
 **Moving the Effect v4 reference.** `executable_df-effect-v4-reference` pins the
 upstream source archive by commit, so its four constants move together:
@@ -347,10 +366,10 @@ module cannot enumerate `process.env` at module load:
 ```typescript
 if (import.meta.main) {
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
   Command.run(myCommand, { version: "0.0.0" }).pipe(
     Effect.provide(NodeServices.layer),
@@ -364,8 +383,8 @@ not provide separate Node filesystem or path layers. **Do NOT** statically
 import `NodeRuntime` or `NodeServices` at file top level: this breaks the
 zero-permission test rule.
 
-**Do NOT** use `npm:@effect/platform@4.0.0` — that package is unresolvable at
-this pin. Use `npm:effect@4.0.0/FileSystem` and `.../Path` instead.
+**Do NOT** use `npm:@effect/platform@4.1.7` — that package is unresolvable at
+this pin. Use `npm:effect@4.1.7/FileSystem` and `.../Path` instead.
 
 ---
 
@@ -426,7 +445,7 @@ distinguish "set but empty" from unset.
 ## 4. CLI Structure
 
 Use `effect/cli` (`Command` / `Flag` / `Argument`) for ALL tools — complex and
-simple alike. Import path: `npm:effect@4.0.0/cli`.
+simple alike. Import path: `npm:effect@4.1.7/cli`.
 
 Static import is top-level-safe: defining commands and flags does not pull
 `@effect/platform-node` at load time, so `deno test` stays zero-flag. Command
@@ -434,7 +453,7 @@ execution requires `NodeServices.layer` — keep the `Command.run(...)` tail
 behind the dynamic `import.meta.main` import.
 
 ```typescript
-import { Command, Flag } from "npm:effect@4.0.0/cli";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
 
 // --- Command definition (top-level safe) ------------------------------------
 const verbose = Flag.Boolean("verbose").pipe(Flag.withAlias("v"));
@@ -452,10 +471,10 @@ const myCommand = Command.make(
 // --- Entry point (dynamic import, runtime only) -----------------------------
 if (import.meta.main) {
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
   Command.run(myCommand, { version: "0.0.0" }).pipe(
     Effect.provide(NodeServices.layer),
@@ -497,15 +516,15 @@ CLI with no arguments after an Effect bump.
 // (Object.ownKeys -> Deno.env.toObject). Deno cannot scope an enumeration, so the
 // tool is forced onto a blanket --allow-env.
 const { NodeRuntime, NodeServices } = await import(
-  "npm:@effect/platform-node@4.0.0"
+  "npm:@effect/platform-node@4.1.7"
 );
 
 // RIGHT — the cluster module is never loaded.
 const NodeRuntime = await import(
-  "npm:@effect/platform-node@4.0.0/NodeRuntime"
+  "npm:@effect/platform-node@4.1.7/NodeRuntime"
 );
 const NodeServices = await import(
-  "npm:@effect/platform-node@4.0.0/NodeServices"
+  "npm:@effect/platform-node@4.1.7/NodeServices"
 );
 ```
 
@@ -527,10 +546,18 @@ The submodule rule above only removes the first:
    `--allow-env=PUSHBULLET_ACCESS_TOKEN` still dies on
    `Config.Redacted("PUSHBULLET_ACCESS_TOKEN")`.
 3. **A `ChildProcessSpawner` spawn with its default `extendEnv: true`.** In
-   Effect `4.0.0`, the Node spawn shim inherits the environment and enumerates
+   Effect `4.1.7`, the Node spawn shim inherits the environment and enumerates
    `process.env`, so Deno requires blanket `--allow-env`.
+4. **`effect/cli`'s `TerminalCapabilities` default.** Since `4.1.0` the
+   reference's default factory (`fromProcess`) reads `NO_COLOR`, `FORCE_COLOR`
+   and `TERM` from `process.env` the first time CLI output asks for it. A tool
+   with named `--allow-env` grants must therefore include all three, even when
+   it never reads them itself — `df-coder-url`, `df-json-escape` and
+   `df-opencode-cost` do. Tests that exercise `Command.run` must provide a
+   `TerminalCapabilities` value (or the module loads a `TERM` read that a
+   zero-permission `deno test` cannot satisfy).
 
-**Named-environment exception, verified for Effect `4.0.0`:** a canonical
+**Named-environment exception, verified for Effect `4.1.7`:** a canonical
 `ChildProcessSpawner` can use named grants when every spawned command sets
 `extendEnv: false` and passes an explicit `env` record. Read only the named
 variables needed to build that record. `df-opencode-cost` is the verified
@@ -590,15 +617,15 @@ to evolve independently. No tool is exempt from declaring its own surface.
 
 ## 4a. FileSystem + Path
 
-Use `npm:effect@4.0.0/FileSystem` and `npm:effect@4.0.0/Path` for all filesystem
+Use `npm:effect@4.1.7/FileSystem` and `npm:effect@4.1.7/Path` for all filesystem
 and path operations. Both are top-level-safe for static imports.
 
 Runtime: provided by `NodeServices.layer`, from the dynamic
 `@effect/platform-node/NodeServices` import in `import.meta.main`.
 
 ```typescript
-import { FileSystem } from "npm:effect@4.0.0/FileSystem";
-import { Path } from "npm:effect@4.0.0/Path";
+import { FileSystem } from "npm:effect@4.1.7/FileSystem";
+import { Path } from "npm:effect@4.1.7/Path";
 
 const readConfig = (
   dir: string,
@@ -620,7 +647,7 @@ Permission notes:
 - `fs.exists(path)`: `--allow-read --allow-sys=uid` — avoid if possible; use
   `fs.stat` instead
 
-**Do NOT** use `npm:@effect/platform@4.0.0` — that package is unresolvable at
+**Do NOT** use `npm:@effect/platform@4.1.7` — that package is unresolvable at
 this pin. The `effect` package itself exports `FileSystem` and `Path` directly.
 
 ---
@@ -683,7 +710,7 @@ Use `Config` for all environment variable reads. Config reads are deferred to
 Effect execution time (not module load), so `deno test` stays permission-free.
 
 ```typescript
-import { Config, Redacted } from "npm:effect@4.0.0";
+import { Config, Redacted } from "npm:effect@4.1.7";
 
 // Optional env var with a default:
 const prefix = yield* Config.String("MY_PREFIX").pipe(Config.withDefault(""));
@@ -705,7 +732,7 @@ Use `Duration` for all time values. Use `Effect.timeout` and `Effect.retry` with
 `Schedule` for bounded retries — never raw `setTimeout` or `AbortController`.
 
 ```typescript
-import { Duration, Effect, Schedule } from "npm:effect@4.0.0";
+import { Duration, Effect, Schedule } from "npm:effect@4.1.7";
 
 // Timeout:
 const result = yield* myEffect.pipe(Effect.timeout(Duration.seconds(30)));
@@ -751,7 +778,7 @@ const program = Effect.scoped(
 ## 4e. --allow-ffi — do NOT grant it
 
 No Effect tool here needs `--allow-ffi`, and none carries it except
-`transcribe`. `effect@4.0.0` and `@effect/platform-node@4.0.0` have no native
+`transcribe`. `effect@4.1.7` and `@effect/platform-node@4.1.7` have no native
 dependency.
 
 `transcribe` is the one exception: `@huggingface/transformers` pulls
@@ -772,7 +799,7 @@ native code is the most dangerous grant Deno has.
 For tools that expose an MCP server over stdio:
 
 ```typescript
-import { McpProtocol, McpServer, Tool, Toolkit } from "npm:effect@4.0.0/ai";
+import { McpProtocol, McpServer, Tool, Toolkit } from "npm:effect@4.1.7/ai";
 
 // Define a tool: the schema only. Its handler is bound in the toolkit layer.
 const MyTool = Tool.make("my_tool", {
@@ -817,10 +844,10 @@ const ServerLayer = McpServer.toolkit(MyToolkit).pipe(
 // dynamically like the runtime (see §2).
 if (import.meta.main) {
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeStdio = await import(
-    "npm:@effect/platform-node@4.0.0/NodeStdio"
+    "npm:@effect/platform-node@4.1.7/NodeStdio"
   );
   Layer.launch(ServerLayer.pipe(Layer.provide(NodeStdio.layer))).pipe(
     NodeRuntime.runMain,
@@ -1085,13 +1112,13 @@ Shell out via `effect/process` — never raw `Deno.Command`. Three modes, chosen
 by one question: **does the parent do anything after the child exits?**
 
 ```typescript
-import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.0.0/process";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
 // executor: NodeServices.layer (dynamic-import @effect/platform-node, like NodeRuntime)
 ```
 
 **Permissions**: a command using the default `extendEnv: true` needs blanket
 `--allow-env` alongside the unscoped `--allow-run` that §1 requires. For Effect
-`4.0.0`, a command with `extendEnv: false` and an explicit `env` record can use
+`4.1.7`, a command with `extendEnv: false` and an explicit `env` record can use
 named grants when the tool has no other environment enumeration, as
 `df-opencode-cost` proves. They do NOT need `--allow-ffi` (§4e).
 

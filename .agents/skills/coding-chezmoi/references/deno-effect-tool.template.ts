@@ -2,12 +2,12 @@
 
 // <One-line description of the tool — replace.> A single-file Deno + Effect v4
 // tool. Derive new tools by copying this file and editing the marked sections.
-// Effect v4 import paths verified against effect@4.0.0.
+// Effect v4 import paths verified against effect@4.1.7.
 
-import { Config, Context, Effect, Layer, Schema } from "npm:effect@4.0.0";
-import { FileSystem } from "npm:effect@4.0.0/FileSystem";
-import { Path } from "npm:effect@4.0.0/Path";
-import { Command, Flag } from "npm:effect@4.0.0/cli";
+import { Config, Context, Effect, Layer, Schema } from "npm:effect@4.1.7";
+import { FileSystem } from "npm:effect@4.1.7/FileSystem";
+import { Path } from "npm:effect@4.1.7/Path";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
 // @effect/platform-node is imported dynamically in import.meta.main only, and
 // via SUBMODULE paths. Dynamic keeps `deno test` permission-free; submodules
 // keep --allow-env scopeable, because the bare package index re-exports
@@ -71,10 +71,10 @@ if (import.meta.main) {
   // NodeServices.layer already merges FileSystem, Path, Stdio, Terminal,
   // Crypto and ChildProcessSpawner, so it is the only layer to provide.
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
 
   Command.run(myCommand, {

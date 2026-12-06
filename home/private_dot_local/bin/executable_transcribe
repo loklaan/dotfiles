@@ -17,7 +17,7 @@
 //   -l/--language      source language code, or "auto" (default en)
 //   --no-timestamps    print plain text only
 //
-// Effect v4 import paths verified against effect@4.0.0. The CLI and process
+// Effect v4 import paths verified against effect@4.1.7. The CLI and process
 // modules are imported from their `effect/cli` and `effect/process` subpaths
 // (their APIs are tagged `@stability unstable`). Logs go to stderr so the
 // transcript on stdout stays clean and copy-pasteable.
@@ -34,20 +34,20 @@ import {
   Layer,
   Sink,
   Stream,
-} from "npm:effect@4.0.0";
-import { TestClock } from "npm:effect@4.0.0/testing";
-import { Command, Flag } from "npm:effect@4.0.0/cli";
-import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.0.0/process";
+} from "npm:effect@4.1.7";
+import { TestClock } from "npm:effect@4.1.7/testing";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
 
 type NodePlatform = {
   readonly NodeRuntime:
-    typeof import("npm:@effect/platform-node@4.0.0").NodeRuntime;
+    typeof import("npm:@effect/platform-node@4.1.7").NodeRuntime;
   readonly NodeServices:
-    typeof import("npm:@effect/platform-node@4.0.0").NodeServices;
+    typeof import("npm:@effect/platform-node@4.1.7").NodeServices;
 };
 
 const loadNodePlatform = (): Promise<NodePlatform> =>
-  import("npm:@effect/platform-node@4.0.0") as Promise<NodePlatform>;
+  import("npm:@effect/platform-node@4.1.7") as Promise<NodePlatform>;
 
 // `@huggingface/transformers` is imported LAZILY (dynamic import inside the
 // Transcriber) rather than at the top level. Its dependency chain

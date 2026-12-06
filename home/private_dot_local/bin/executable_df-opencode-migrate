@@ -28,13 +28,13 @@
 //     so ordering is load-bearing, not cosmetic.
 //   - --dry-run writes nothing and spawns nothing: it reports the plan.
 //
-// Effect v4 import paths verified against effect@4.0.0.
+// Effect v4 import paths verified against effect@4.1.7.
 
-import { Console, Effect, Result, Schema } from "npm:effect@4.0.0";
-import * as FileSystem from "npm:effect@4.0.0/FileSystem";
-import * as Path from "npm:effect@4.0.0/Path";
-import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.0.0/process";
-import { Command, Flag } from "npm:effect@4.0.0/cli";
+import { Console, Effect, Result, Schema } from "npm:effect@4.1.7";
+import * as FileSystem from "npm:effect@4.1.7/FileSystem";
+import * as Path from "npm:effect@4.1.7/Path";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
 import { DatabaseSync } from "node:sqlite";
 
 class MigrateFailure
@@ -1106,10 +1106,10 @@ if (import.meta.main) {
   });
 
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
   Command.run(migrateCommand, { version: "0.0.0" }).pipe(
     Effect.provide(NodeServices.layer),

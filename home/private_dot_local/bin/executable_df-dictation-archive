@@ -29,7 +29,6 @@ import {
   Clock,
   Console,
   Context,
-  Crypto,
   Effect,
   Layer,
   Match,
@@ -39,11 +38,12 @@ import {
   Schema,
   SchemaIssue,
   Stream,
-} from "npm:effect@4.0.0";
-import { FileSystem, layerNoop } from "npm:effect@4.0.0/FileSystem";
-import { layer as pathLayer, Path } from "npm:effect@4.0.0/Path";
-import { Command, Flag } from "npm:effect@4.0.0/cli";
-import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.0.0/process";
+} from "npm:effect@4.1.7";
+import { FileSystem, layerNoop } from "npm:effect@4.1.7/FileSystem";
+import { layer as pathLayer, Path } from "npm:effect@4.1.7/Path";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
+import { Digest as CryptoDigest } from "npm:effect@4.1.7/crypto";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
 
 // --- Contracts / pure transformations -------------------------------------
 class ConfigError extends Schema.TaggedError<ConfigError>()("ConfigError", {
@@ -899,10 +899,13 @@ const runProcess = Effect.fn("Processes.run")(
   },
   Effect.scoped,
 );
-const digest = Effect.fn("Crypto.sha256")(function* (bytes: Uint8Array) {
-  return (yield* (yield* Crypto.Crypto).digest("SHA-256", bytes).pipe(
+const digest = Effect.fn("Digest.sha256")(function* (bytes: Uint8Array) {
+  return yield* (yield* CryptoDigest.Digest).digestHex(
+    CryptoDigest.sha256,
+    bytes,
+  ).pipe(
     ioError("SHA-256"),
-  )).toHex();
+  );
 });
 const syncFile = Effect.fn("Files.sync")(function* (file: string) {
   const fs = yield* FileSystem;
@@ -2533,13 +2536,17 @@ if (import.meta.main) {
     Deno.exit(1);
   });
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
+  );
+  const NodeCrypto = await import(
+    "npm:@effect/platform-node@4.1.7/NodeCrypto"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
   Command.run(command, { version: "1.0.0", renderErrors: false }).pipe(
     Effect.provide(services),
+    Effect.provide(NodeCrypto.layerDigest),
     Effect.provide(NodeServices.layer),
     Effect.catch((error) =>
       Console.error(
@@ -3133,7 +3140,7 @@ if (!import.meta.main) {
           type: "File",
           size: ByteSize.bytes(bytes.length),
           mode: 0o600,
-          dev: 1,
+          dev: 1n,
           mtime: Option.none(),
           atime: Option.none(),
           birthtime: Option.none(),

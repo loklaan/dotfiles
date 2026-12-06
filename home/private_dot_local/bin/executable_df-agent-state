@@ -22,7 +22,7 @@
 // state that changed since. The checksum deliberately excludes mtime/timestamps
 // so it is stable across time and sensitive only to what a reviewer judged.
 //
-// Effect v4 import paths verified against effect@4.0.0.
+// Effect v4 import paths verified against effect@4.1.7.
 
 import {
   ByteSize,
@@ -33,16 +33,16 @@ import {
   Option,
   PlatformError,
   Schema,
-} from "npm:effect@4.0.0";
-import * as FileSystem from "npm:effect@4.0.0/FileSystem";
-import * as Path from "npm:effect@4.0.0/Path";
-import { Command, Flag } from "npm:effect@4.0.0/cli";
+} from "npm:effect@4.1.7";
+import * as FileSystem from "npm:effect@4.1.7/FileSystem";
+import * as Path from "npm:effect@4.1.7/Path";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 // NOTE: @effect/platform-node is imported DYNAMICALLY in import.meta.main only
 // so zero-flag tests do not initialize the live Node runtime.
 import { fileExists, hasCommand, parseJson, run } from "../lib/df-cache.ts";
-import type * as Process from "npm:effect@4.0.0/process";
+import type * as Process from "npm:effect@4.1.7/process";
 
 type ToolEnv =
   | FileSystem.FileSystem
@@ -817,10 +817,10 @@ if (import.meta.main) {
   });
 
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
   Command.run(agentStateCommand, { version: "0.0.0" }).pipe(
     Effect.provide(PhysicalFileSystem.layer),
@@ -881,7 +881,7 @@ const fileInfo = (
   mtime,
   atime: Option.none(),
   birthtime: Option.none(),
-  dev: 1,
+  dev: 1n,
   ino: Option.none(),
   mode: type === "Directory" ? 0o700 : 0o600,
   nlink: Option.none(),

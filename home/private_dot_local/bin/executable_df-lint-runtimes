@@ -5,12 +5,12 @@
 // Reads home/.chezmoidata/runtime-tiers.yaml from the chezmoi source repo and
 // compares it with runnable source files on disk. The manifest is the source of
 // truth for bootstrap/runtime tiering and shebang-derived language labels.
-// Effect v4 import paths verified against effect@4.0.0.
+// Effect v4 import paths verified against effect@4.1.7.
 
-import { Array as Arr, Console, Data, Effect, Schema } from "npm:effect@4.0.0";
-import { FileSystem } from "npm:effect@4.0.0/FileSystem";
-import { Path } from "npm:effect@4.0.0/Path";
-import { Command, Flag } from "npm:effect@4.0.0/cli";
+import { Array as Arr, Console, Data, Effect, Schema } from "npm:effect@4.1.7";
+import { FileSystem } from "npm:effect@4.1.7/FileSystem";
+import { Path } from "npm:effect@4.1.7/Path";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
 import { parse as parseYaml } from "jsr:@std/yaml@^1";
 import { resolveRepoRoot } from "../lib/df-source.ts";
 
@@ -362,10 +362,10 @@ if (import.meta.main) {
   // cannot scope, forcing a blanket --allow-env. The submodules never reach that
   // module.
   const NodeRuntime = await import(
-    "npm:@effect/platform-node@4.0.0/NodeRuntime"
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
   );
   const NodeServices = await import(
-    "npm:@effect/platform-node@4.0.0/NodeServices"
+    "npm:@effect/platform-node@4.1.7/NodeServices"
   );
 
   // NodeServices.layer already merges NodeChildProcessSpawner, NodeFileSystem,
