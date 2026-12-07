@@ -155,4 +155,14 @@
 {{- /* Todos are part of the V1 working style and are off by default in V2. */ -}}
 {{- $config = $config | setValueAtPath "experimental.todo" true -}}
 
+{{- /* Code Mode placement. When the `full_codemode` flag is on and the client
+       that created the session supplies `services` (the desktop app does),
+       the host moves every codemode-eligible built-in — shell, read, write,
+       edit, apply_patch — behind `execute`, leaving the session's tool list
+       with only the non-Code-Mode tools. The same server then looks narrower
+       to app sessions than to CLI/child sessions, and narrower than a
+       desktop-started server whose build has the flag off. Pin it off so
+       every client sees the same direct toolset on every server. */ -}}
+{{- $config = $config | setValueAtPath "experimental.full_codemode" false -}}
+
 {{ $config | toPrettyJson }}
