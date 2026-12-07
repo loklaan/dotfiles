@@ -147,7 +147,9 @@ phase can be reverted independently.
    tools (**done**).
 4. **Materialisation (phase 2c).** Replace the symlink deploy with an atomically
    staged artefact, with script 074 as the declared materialisation point.
-   **Done.**
+   **Done.** Script 074 is a `run_after_`, so materialisation converges on every
+   apply rather than only when the rendered script changes (see "Why it
+   converges").
 
 **Rollback:** revert the phase's commit. Phase 1 is a pure move plus
 `.chezmoiroot` and include-depth edits, so reverting restores the previous source
@@ -173,7 +175,8 @@ bun run build          # bundles src/host/entry.ts to dist/entry.js
 The `symlink_web-tools.tmpl` template under
 `chezmoi/src/private_dot_local/share/dotfiles/` used to materialise
 `~/.local/share/dotfiles/web-tools` as a **symlink** to the checkout, and
-`run_onchange_after_install-074-web-tools.sh.tmpl` built through it. The symlink
+script 074 — then named `run_onchange_after_install-074-web-tools.sh.tmpl` —
+built through it. The symlink
 target was derived from the source dir, so it worked from any clone or worktree.
 Phase 2c removed the template.
 
@@ -195,6 +198,30 @@ target that is still a symlink is renamed aside rather than written through.
 The deployed tree is the **minimum runtime set**: `dist/entry.js` alone. The
 bundle imports nothing but node builtins, so it needs no `node_modules`, no
 siblings and no repo on disk.
+
+### Why it converges
+
+Script 074 is a `run_after_`, not a `run_onchange_`, so materialisation converges
+on every apply:
+
+- **Retries after failure.** A `run_onchange_` script records success whenever it
+  exits zero, so a genuine build failure had to be downgraded to a warning or it
+  would wedge every later apply. A converging script fails the apply and rebuilds
+  next time.
+- **No hidden render coupling.** The app location and the digest over its build
+  inputs are computed at run time, so the rendered script carries no hash of the
+  app's source and no absolute path. Editing a source file no longer changes the
+  rendered script, and a moved checkout or linked worktree resolves its own app.
+
+The skip is local to the script, not to chezmoi's script state: when the stamp
+inside the deployed artefact matches the digest of the current build inputs, the
+script logs the bundle as current and returns, so the install and build are
+skipped. The
+digest is over every file under `src/**` (relative path plus content, so a
+content-preserving rename still registers) and `package.json`, `bun.lock` and
+`tsconfig.json`, in sorted path order. `test/**` and the docs are outside the
+digest: they do not change the bundle, so a test edit surfaces through
+`check:projects`, never a rebuild.
 
 **Script 074 is the declared materialisation point** (I2). The symlink template
 is gone, and `support/projects.yaml` names the artefact and its deploy script
@@ -228,13 +255,12 @@ and `node_modules/`, and only `src/`, `test/`, `package.json`, `bun.lock` and
   build reads the working tree, so a dirty checkout deploys an artefact with no
   provenance: the runtime stops seeing the tree, but the build still does (I6,
   recorded here and in `support/projects.yaml`).
-- **The rebuild gate hashes the app source, not just the script.** The
-  `run_onchange_after_install-074-web-tools.sh.tmpl` template embeds a content
-  hash over `src/**`, `package.json`, `bun.lock` and `tsconfig.json` (plus the app
-  location), so editing a source file re-renders the script and forces a rebuild.
-  Before that change the gate hashed only the script itself, so a source edit
-  could leave a stale bundle. `test/` is deliberately excluded: a test edit does
-  not change the bundle.
+- **The rebuild gate is a content digest, not a reproducibility guarantee.** The
+  stamp covers the app's build inputs only. It does not pin Bun, the host, or the
+  dependency resolution behind `bun.lock`, and it is not a signed record of the
+  commit that produced the bundle. `test/**` and the docs are deliberately
+  outside the digest, so a test edit surfaces through `check:projects`, never a
+  rebuild.
 
 ### Revisit triggers
 

@@ -160,7 +160,7 @@ runtimeTiers:
     - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-073-opencode-db-merge.sh.tmpl
       tier: runtime
       lang: bash
-    - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-074-web-tools.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_after_install-074-web-tools.sh.tmpl
       tier: runtime
       lang: bash
     - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-100-install-zsh-completions.sh.tmpl

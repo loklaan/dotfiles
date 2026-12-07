@@ -263,7 +263,7 @@ bun test test      # core, host, key, summariser
 bun run typecheck
 ```
 
-`chezmoi apply` runs `run_onchange_after_install-074-web-tools` when OpenCode is installed. The script runs the install and the build again only when the source changes, then stages `dist/entry.js` beside `~/.local/share/dotfiles/web-tools` and renames it into place, so the deployed directory holds only the bundle. It never fails the apply, and a failed build leaves the previous bundle in place.
+`chezmoi apply` runs `run_after_install-074-web-tools` when OpenCode is installed. The script converges on every apply: it digests the build inputs (`src/**`, `package.json`, `bun.lock`, `tsconfig.json`) at run time, skips the install and build when the deployed stamp matches, and otherwise stages `dist/entry.js` beside `~/.local/share/dotfiles/web-tools` and renames it into place, so the deployed directory holds only the bundle. A failed install or build fails the apply and is retried next time; the previous bundle stays in place throughout.
 
 ## Runtime lifetime
 

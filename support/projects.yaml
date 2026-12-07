@@ -34,13 +34,19 @@ projects:
       materialised_by: chezmoi
     notes: >-
       Web-fetch capability for OpenCode, loaded through a plugin symlink.
-      Deployed as an artefact: run_onchange_after_install-074-web-tools.sh.tmpl
+      Deployed as an artefact: run_after_install-074-web-tools.sh.tmpl
       builds apps/web-tools in place and stages dist/entry.js beside the target,
       then renames it into place, so the target is a built bundle and never a
       pointer into the checkout. That script is the declared materialisation
-      point (I2); a failed build or copy leaves the previous artefact intact
-      (I4). The minimum runtime set is dist/entry.js alone: it imports only node
-      builtins. One-off mechanism, not a general pattern: N=1, Bun-specific, no
-      artefact pinning. The build still reads the working tree, so a dirty
-      checkout deploys a bundle with no provenance (I6). See
-      support/docs/adr/0001-repo-layout.md, "Build and materialisation — one-off".
+      point (I2). It is a run_after_ that converges on every apply, not a
+      run_onchange_: it resolves the app from the chezmoi source root, digests
+      src/**, package.json, bun.lock and tsconfig.json at run time, and skips the
+      build only when the deployed stamp matches. A genuine install, build or
+      copy failure fails the apply and is retried next time, while the previous
+      artefact stays intact (I4). The digest excludes test/ and docs, so a test
+      edit surfaces through `check:projects`, not a rebuild. The minimum runtime
+      set is dist/entry.js alone: it imports only node builtins. One-off
+      mechanism, not a general pattern: N=1, Bun-specific, no artefact pinning.
+      The build still reads the working tree, so a dirty checkout deploys a
+      bundle with no provenance (I6). See support/docs/adr/0001-repo-layout.md,
+      "Build and materialisation — one-off".

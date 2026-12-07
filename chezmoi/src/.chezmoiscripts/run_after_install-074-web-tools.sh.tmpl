@@ -20,45 +20,36 @@
        The template renders empty, and chezmoi runs nothing, unless OpenCode is
        installed. A host without the bundle would load nothing.
 
-       Rebuild gate: a content hash over the build inputs (src/**, package.json,
-       bun.lock, tsconfig.json) and the source location. The hash is embedded in
-       this script, so a change to any input re-renders the script and chezmoi
-       re-runs it; moving the app therefore rebuilds once. The stamp travels
-       inside the artefact, so a deployed bundle carries the hash that produced
-       it. The test/ tree is deliberately excluded: tests do not change the
-       bundle, and a test edit must not trigger a rebuild. `glob` + `include`
-       lists the tree, which is the house pattern (coding-patterns.md,
-       "Content-Hash Embedding"). */ -}}
+       This is a `run_after_` script: materialisation converges on every apply,
+       not only when the rendered script changes. A failed build is therefore
+       retried next apply instead of being recorded as done. Nothing about the
+       app's source is baked into this script: the app location and the digest
+       over its build inputs are both resolved at run time, and a matching
+       deployed stamp is the cheap skip. Moving the checkout or working in a
+       linked worktree therefore builds that tree's app rather than pointing at
+       a path captured at render time. */ -}}
 {{- $hostInstalled := lookPath "opencode" -}}
 {{- if $hostInstalled -}}
 {{- $root := joinPath .chezmoi.homeDir ".local/share/dotfiles/web-tools" -}}
-{{- $source := "../../apps/web-tools" -}}
-{{- $srcDir := joinPath .chezmoi.sourceDir $source -}}
-{{- $prefix := printf "%s/" .chezmoi.sourceDir -}}
-{{- $want := "" -}}
-{{- range (glob (joinPath $srcDir "src" "**") | sortAlpha) -}}
-{{-   if and (stat .) (not (stat .).isDir) -}}
-{{-     $want = printf "%s%s" $want (include (trimPrefix $prefix .) | sha256sum) -}}
-{{-   end -}}
-{{- end -}}
-{{- $want = printf "%s%s%s%s%s" $source $want (include (joinPath $source "package.json")) (include (joinPath $source "bun.lock")) (include (joinPath $source "tsconfig.json")) | sha256sum -}}
 #!/usr/bin/env bash
 {{ includeTemplate "script-prelude" "web-tools" }}
 # Installs the app's dependencies and bundles src/host/entry.ts to dist/entry.js,
 # then atomically replaces ~/.local/share/dotfiles/web-tools with the bundle.
-# A failed install, build or swap warns and exits 0: the apply never fails on
-# this, the previous artefact stays in place, and the next apply retries.
 #
-# content-hash: {{ $want }}
+# The deploy converges: it runs on every apply, and a genuine install, build,
+# stage or swap failure fails the apply and is retried next time. The install and
+# build are skipped only when the deployed stamp already matches the app's build
+# inputs; no other step can claim success without doing the work.
 
-readonly APP={{ $srcDir | quote }}
 readonly ROOT={{ $root | quote }}
 readonly STAGE="${ROOT}.staging.$$"
 readonly PREVIOUS="${ROOT}.previous.$$"
-readonly BUILT="${APP}/dist/entry.js"
 readonly ENTRY="dist/entry.js"
 readonly STAMP="dist/.dotfiles-build.sha256"
-readonly WANT={{ $want | quote }}
+
+APP=""
+BUILT=""
+WANT=""
 
 BUN_COMMAND=()
 BUN_LABEL=""
@@ -67,6 +58,76 @@ cleanup() {
   rm -rf "$STAGE"
 }
 trap cleanup EXIT
+
+# Prints the chezmoi source root. During an apply chezmoi exports
+# CHEZMOI_SOURCE_DIR for its scripts; run directly, this file is
+# <source>/.chezmoiscripts/<name>, so the script's own directory's parent is the
+# source root. Deriving it means a moved checkout or worktree resolves to
+# itself, never to a path captured when the script was rendered.
+source_root() {
+  if [ -n "${CHEZMOI_SOURCE_DIR:-}" ] && [ -d "${CHEZMOI_SOURCE_DIR}/.chezmoiscripts" ]; then
+    printf '%s\n' "$CHEZMOI_SOURCE_DIR"
+    return 0
+  fi
+
+  local here
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || return 1
+  dirname "$here"
+}
+
+# Resolves the app from the source root: the repo is two levels above
+# chezmoi/src, and the app is apps/web-tools inside it. The layout is asserted,
+# so a move cannot silently point the deploy at the wrong directory.
+resolve_app() {
+  local source repo
+  if ! source=$(source_root); then
+    log_fail "Could not locate the chezmoi source root that holds this script"
+    return 1
+  fi
+  if ! repo=$(cd "${source}/../.." && pwd); then
+    log_fail "Could not resolve the repository root above ${source}"
+    return 1
+  fi
+
+  APP="${repo}/apps/web-tools"
+  if [ ! -f "${APP}/package.json" ]; then
+    log_fail "No web-tools app at ${APP}"
+    return 1
+  fi
+  BUILT="${APP}/dist/entry.js"
+}
+
+# Prints the hex sha256 of stdin, using whichever implementation the host has.
+sha256_stream() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | awk '{print $1}'
+  else
+    shasum -a 256 | awk '{print $1}'
+  fi
+}
+
+# Prints the digest of the build inputs: every file under src/ hashed together
+# with its relative path and content (so a content-preserving rename still
+# changes the digest), then package.json, bun.lock and tsconfig.json, in sorted
+# path order. test/ is deliberately excluded: a test edit does not change the
+# bundle and surfaces through `check:projects` instead.
+compute_want() {
+  (
+    cd "$APP" || exit 1
+    {
+      find src -type f -print | LC_ALL=C sort | while IFS= read -r file; do
+        printf '%s\0' "$file"
+        cat "$file" || exit 1
+        printf '\0'
+      done
+      for file in package.json bun.lock tsconfig.json; do
+        printf '%s\0' "$file"
+        cat "$file" || exit 1
+        printf '\0'
+      done
+    } | sha256_stream
+  )
+}
 
 # Sets BUN_COMMAND to a command that runs Bun, or fails when none does. Same probe
 # order as the OpenCode TUI plugin install: a bun on PATH, else the Bun built into
@@ -124,6 +185,14 @@ swap_in() {
 }
 
 main() {
+  if ! resolve_app; then
+    return 1
+  fi
+  if ! WANT=$(compute_want) || [ -z "$WANT" ]; then
+    log_fail "Could not compute the web-tools build digest"
+    return 1
+  fi
+
   # A symlink target is the pre-2c deploy: it points into the checkout, so its
   # stamp proves nothing about the *deployed* artefact. Always redeploy it.
   if [ ! -L "$ROOT" ] && [ -f "${ROOT}/${STAMP}" ] && [ -f "${ROOT}/${ENTRY}" ] &&
@@ -133,39 +202,39 @@ main() {
   fi
 
   if ! find_bun; then
-    log_warn "Skipped web-tools build: neither bun nor opencode can run Bun"
-    return 0
+    log_fail "Could not build web-tools: neither bun nor opencode can run Bun; the deployed artefact is unchanged"
+    return 1
   fi
 
   log_step "Installing web-tools dependencies with ${BUN_LABEL}"
   if ! run_quiet "${BUN_COMMAND[@]}" install --cwd "$APP" --frozen-lockfile --ignore-scripts; then
-    log_warn "Could not install web-tools dependencies; the deployed artefact is unchanged and the next apply retries"
-    return 0
+    log_fail "Could not install web-tools dependencies; the deployed artefact is unchanged"
+    return 1
   fi
 
   log_step "Bundling web-tools host entry"
   if ! run_quiet build_app; then
-    log_warn "Could not bundle web-tools; the deployed artefact is unchanged and the next apply retries"
-    return 0
+    log_fail "Could not bundle web-tools; the deployed artefact is unchanged"
+    return 1
   fi
   if [ ! -s "$BUILT" ]; then
-    log_warn "The web-tools bundle is missing or empty; the deployed artefact is unchanged"
-    return 0
+    log_fail "The web-tools bundle is missing or empty; the deployed artefact is unchanged"
+    return 1
   fi
 
   log_step "Materialising the web-tools bundle into the deploy target"
   if ! stage_artefact; then
-    log_warn "Could not stage the web-tools bundle; the deployed artefact is unchanged"
-    return 0
+    log_fail "Could not stage the web-tools bundle; the deployed artefact is unchanged"
+    return 1
   fi
   if ! swap_in; then
-    log_warn "Could not swap the web-tools bundle into place; the deployed artefact is unchanged"
-    return 0
+    log_fail "Could not swap the web-tools bundle into place; the deployed artefact is unchanged"
+    return 1
   fi
   log_detail "Deployed ${ENTRY} from the checkout"
 }
 
 main
 {{- else -}}
-{{- /* Neither OpenCode host is installed: render nothing, so chezmoi runs no script. */ -}}
+{{- /* OpenCode is not installed: render nothing, so chezmoi runs no script. */ -}}
 {{- end -}}
