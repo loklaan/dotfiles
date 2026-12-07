@@ -8,5 +8,5 @@
      runtime tools racing chezmoi's change tracking. The root's workspace key is
      deliberately dropped — a workspace member key at a leaf dir makes Deno
      hard-error trying to resolve the member path. */ -}}
-{{- $root := include "../deno.json" | fromJson -}}
+{{- $root := include "../../deno.json" | fromJson -}}
 {{ dict "lock" (dig "lock" dict $root) "compilerOptions" (dig "compilerOptions" dict $root) | toPrettyJson }}
