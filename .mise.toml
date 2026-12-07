@@ -31,17 +31,42 @@ printf '{\n  "preset": "%s"\n}\n' "$SLIM_PRESET" > "$f"
 echo "opencode:slim: wrote $f (preset \"$SLIM_PRESET\")" >&2
 '''
 
-# The linter is the manifest's only parser: `list-deno` emits the deno file list
-# for the lint task below, so there is no second YAML implementation to keep in
-# step (and no PyYAML dependency).
-[tasks."lint:runtimes"]
-description = "Check every runnable is in the runtime-tier manifest with matching lang"
-run = "deno run -q --no-prompt --allow-read --allow-env --allow-run chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes"
+# --- Repository checks -------------------------------------------------------
+#
+# `mise run check` answers "is this repository still correct?" — layout, the
+# runtime-tier manifest, referential integrity and every app's build/test gate.
+# The tools live in support/tools (repo-only, no `df-` prefix, never deployed).
+# `lint` (below) stays pure format/lint of the source.
+
+# The manifest's only parser: `list-deno` emits the deno file list for the lint
+# tasks, so there is no second YAML implementation to keep in step (and no
+# PyYAML dependency).
+[tasks."check:runtimes"]
+description = "Check every deployed runnable is in the runtime-tier manifest with matching lang"
+run = "deno run -q --no-prompt --allow-read support/tools/check-runtimes"
 
 [tasks."lint:list-deno"]
 description = "Print the manifest's deno runnables (space-separated)"
 hide = true
-run = "deno run -q --no-prompt --allow-read --allow-env --allow-run chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes list-deno"
+run = "deno run -q --no-prompt --allow-read support/tools/check-runtimes list-deno"
+
+# C1, C2, C3 and C5-paths from ADR 0001. Reads the work tree it lives in rather
+# than asking chezmoi, so it is correct in a linked worktree as well.
+[tasks."check:layout"]
+description = "Enforce the repo layout invariants (ADR 0001: C1, C2, C3, C5 paths)"
+run = "deno run -q --no-prompt --allow-read support/tools/check-layout"
+
+[tasks."check:refs"]
+description = "Verify referential integrity: relative links and include targets"
+run = "deno run -q --no-prompt --allow-read support/tools/check-refs"
+
+[tasks."check:projects"]
+description = "Build and test every app declared in support/projects.yaml"
+run = "deno run -q --no-prompt --allow-read --allow-run --allow-env --allow-sys=uid support/tools/check-projects"
+
+[tasks.check]
+description = "Repository checks: layout, runtimes, refs, projects"
+depends = ["check:layout", "check:runtimes", "check:refs", "check:projects"]
 
 # `deno fmt`/`deno lint` SILENTLY SKIP .tmpl files, so the templated deno tools
 # were never checked by the task below. This renders them through chezmoi into a
@@ -89,9 +114,23 @@ run = [
   "deno lint --rules-exclude=no-import-prefix .agents/skills/coding-chezmoi/references/deno-effect-tool.template.ts",
 ]
 
+# support/ is repo-only, so these files are not in the runtime-tier manifest and
+# no other lint task sees them. They are extensionless (`check-layout`), so
+# deno's file-type detection needs --ext=ts on fmt and lint.
+[tasks."lint:support"]
+description = "Type-check, test, format-check and lint the repo-only support tools"
+run = """
+set -eu
+files="support/lib/repo.ts support/lib/tree.ts $(ls support/tools/check-*) support/tests/df-cache.test.ts"
+deno check --config deno.json $files
+deno test support/tools/check-* support/tests/*.test.ts
+deno fmt --ext=ts --check $files
+deno lint --rules-exclude=no-import-prefix --ext=ts $files
+"""
+
 [tasks.lint]
-description = "Format-check, lint, and tier-check all Deno+Effect tools"
-depends = ["lint:runtimes", "lint:tmpl", "lint:template"]
+description = "Format-check and lint all Deno+Effect tools"
+depends = ["lint:tmpl", "lint:template", "lint:support"]
 run = [
   "deno fmt --ext=ts --check $(mise run lint:list-deno)",
   "deno fmt --check .agents/skills/coding-chezmoi/references/deno-effect-tools.md",

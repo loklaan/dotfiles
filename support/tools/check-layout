@@ -1,0 +1,618 @@
+#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --no-prompt --allow-read
+
+// check-layout — enforce the repository layout invariants of ADR 0001.
+//
+// Repo-only tool (support/tools): no `df-` prefix, never deployed.
+//
+// Rules, all evaluated against a static listing of the work tree:
+//
+//   C1  `.chezmoiroot` names an existing directory, and every source name in the
+//       projection plane decodes to a target inside $HOME — no absolute path, no
+//       `..`, no source name that decodes to one (`dot_.` → `..`).
+//   C2  Nothing under the projection plane carries tests, build configuration or
+//       a project lockfile: `**/test/**`, `**/*.test.*`, `**/tsconfig.json`,
+//       bun/package/yarn/pnpm lockfiles, `**/node_modules/**`.
+//   C3  Every chezmoi lifecycle script (`run_*`) lives in
+//       `<projection>/.chezmoiscripts` and nowhere else.
+//   C5  Every `<plane>/<path>` string in `.agents/**`, `support/docs/**`,
+//       `tests/**`, the runtime-tier manifest, `.mise.toml` and `install.sh`
+//       resolves on disk.
+//
+// WHY STATIC AND NOT `chezmoi managed`: this runs from a linked worktree, where
+// `chezmoi source-path` resolves the MAIN checkout. Invoking chezmoi would
+// inspect the wrong tree, so the checks read the files they share a work tree
+// with instead.
+//
+// C5 AND CODE FENCES: an unresolved path inside a fenced block is usually an
+// illustration, but "illustrative" is a judgement call, so those are printed as
+// SKIP lines with file:line and counted, never silently dropped. An unresolved
+// path outside a fence is a violation.
+//
+// Effect v4 import paths verified against effect@4.1.7.
+
+import { Console, Effect } from "npm:effect@4.1.7";
+import { FileSystem } from "npm:effect@4.1.7/FileSystem";
+import { Path } from "npm:effect@4.1.7/Path";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
+import { resolveRepoRoot } from "../lib/repo.ts";
+import {
+  buildIndex,
+  fenceTracker,
+  loadTree,
+  resolves,
+  type Tree,
+} from "../lib/tree.ts";
+
+const repoRootFlag = Flag.String("repo-root").pipe(
+  Flag.withDescription(
+    "dotfiles repo root (default: walked up from this module)",
+  ),
+  Flag.withDefault(""),
+);
+
+// ============================================================================
+// Model
+// ============================================================================
+
+/** A single rule failure or note. */
+export interface Finding {
+  readonly rule: "C1" | "C2" | "C3" | "C5";
+  readonly file: string;
+  readonly line: number;
+  readonly message: string;
+}
+
+export interface Report {
+  /** Failures: a non-empty list fails the check. */
+  readonly violations: ReadonlyArray<Finding>;
+  /** Unresolved C5 paths inside a fence: reported, does not fail the check. */
+  readonly skipped: ReadonlyArray<Finding>;
+}
+
+const ROOT_FILE = ".chezmoiroot";
+
+// chezmoi source-name attribute prefixes. They can stack (`private_dot_foo`),
+// so decoding strips them until none is left.
+const ATTRIBUTES = [
+  "private_",
+  "readonly_",
+  "executable_",
+  "empty_",
+  "literal_",
+  "symlink_",
+  "create_",
+  "modify_",
+  "remove_",
+];
+
+// ============================================================================
+// C1 — source names decode to targets inside $HOME
+// ============================================================================
+
+/** Decode one chezmoi source-name component to the target name it produces. */
+export const decodeName = (name: string): string => {
+  let out = name.endsWith(".tmpl") ? name.slice(0, -".tmpl".length) : name;
+  let stripped = true;
+  while (stripped) {
+    stripped = false;
+    for (const attribute of ATTRIBUTES) {
+      if (out.startsWith(attribute)) {
+        out = out.slice(attribute.length);
+        stripped = true;
+        break;
+      }
+    }
+  }
+  return out.startsWith("dot_") ? `.${out.slice("dot_".length)}` : out;
+};
+
+/** The `.chezmoiroot` value and its C1 findings. */
+export const readProjectionRoot = (
+  tree: Tree,
+): {
+  readonly root: string | undefined;
+  readonly findings: ReadonlyArray<Finding>;
+} => {
+  const raw = tree.read(ROOT_FILE).trim();
+  const at = { rule: "C1" as const, file: ROOT_FILE, line: 1 };
+
+  if (raw === "") {
+    return {
+      root: undefined,
+      findings: [{ ...at, message: `${ROOT_FILE} is missing or empty` }],
+    };
+  }
+  if (raw.startsWith("/") || /^[A-Za-z]:[\\/]/.test(raw)) {
+    return {
+      root: undefined,
+      findings: [{
+        ...at,
+        message: `must be repo-relative, got absolute "${raw}"`,
+      }],
+    };
+  }
+  if (raw.split("/").some((part) => part === ".." || part === ".")) {
+    return {
+      root: undefined,
+      findings: [{
+        ...at,
+        message: `must not contain "." or ".." segments: "${raw}"`,
+      }],
+    };
+  }
+
+  const prefix = raw.replace(/\/+$/, "");
+  const isDir = tree.files.some((file) => file.startsWith(`${prefix}/`));
+  if (!isDir) {
+    return {
+      root: undefined,
+      findings: [{ ...at, message: `projection root does not exist: ${raw}` }],
+    };
+  }
+  return { root: prefix, findings: [] };
+};
+
+/** Every source path under the projection root decodes into $HOME. */
+export const checkProjectionTargets = (
+  tree: Tree,
+  root: string,
+): ReadonlyArray<Finding> => {
+  const findings: Finding[] = [];
+  for (const file of tree.files) {
+    if (!file.startsWith(`${root}/`)) continue;
+    const source = file.slice(root.length + 1);
+    for (const component of source.split("/")) {
+      if (component === "." || component === "..") {
+        findings.push({
+          rule: "C1",
+          file,
+          line: 1,
+          message:
+            `source path segment "${component}" escapes the projection root`,
+        });
+        continue;
+      }
+      const target = decodeName(component);
+      if (target.startsWith("/") || /^[A-Za-z]:[\\/]/.test(target)) {
+        findings.push({
+          rule: "C1",
+          file,
+          line: 1,
+          message:
+            `source name "${component}" decodes to an absolute target "${target}"`,
+        });
+      } else if (target.split("/").some((part) => part === "..")) {
+        findings.push({
+          rule: "C1",
+          file,
+          line: 1,
+          message:
+            `source name "${component}" decodes above $HOME as "${target}"`,
+        });
+      }
+    }
+  }
+  return findings;
+};
+
+// ============================================================================
+// C2 — no tests, build config or lockfiles in the projection plane
+// ============================================================================
+
+const DENIED_SEGMENTS = new Set(["test", "node_modules"]);
+const DENIED_LOCKFILES = new Set([
+  "bun.lock",
+  "package-lock.json",
+  "yarn.lock",
+  "pnpm-lock.yaml",
+]);
+
+/** Does this source path carry a test/build artefact? */
+export const buildArtifactViolation = (path: string): string | undefined => {
+  const parts = path.split("/");
+  const name = parts[parts.length - 1] ?? "";
+  for (const segment of parts.slice(0, -1)) {
+    if (DENIED_SEGMENTS.has(segment)) {
+      return `directory "${segment}/" is a test/build tree`;
+    }
+  }
+  // Build config is matched on the literal name: `tsconfig.json.tmpl` is inert
+  // content that renders to a deployed file, not build config for this tree.
+  if (name === "tsconfig.json") return "tsconfig.json is build configuration";
+  if (DENIED_LOCKFILES.has(name)) return `${name} is a project lockfile`;
+  if (/\.test\.[^/]+$/.test(name)) return "test file";
+  return undefined;
+};
+
+export const checkBuildArtifacts = (
+  tree: Tree,
+  root: string,
+): ReadonlyArray<Finding> =>
+  tree.files
+    .filter((file) => file.startsWith(`${root}/`))
+    .flatMap((file) => {
+      const reason = buildArtifactViolation(file);
+      return reason === undefined
+        ? []
+        : [{ rule: "C2" as const, file, line: 1, message: reason }];
+    });
+
+// ============================================================================
+// C3 — lifecycle scripts live in one directory
+// ============================================================================
+
+const LIFECYCLE =
+  /^run_(?:(?:once_|onchange_)?(?:before_|after_)|once_|onchange_)/;
+
+export const isLifecycleScript = (path: string): boolean =>
+  LIFECYCLE.test(path.split("/").pop() ?? "");
+
+export const checkLifecycleScripts = (
+  tree: Tree,
+  root: string,
+): ReadonlyArray<Finding> => {
+  const home = `${root}/.chezmoiscripts/`;
+  return tree.files
+    .filter(isLifecycleScript)
+    .filter((file) =>
+      !file.startsWith(home) || file.slice(home.length).includes("/")
+    )
+    .map((file) => ({
+      rule: "C3" as const,
+      file,
+      line: 1,
+      message: `lifecycle script must live in ${home}`,
+    }));
+};
+
+// ============================================================================
+// C5 — path strings resolve
+// ============================================================================
+
+const SCAN_ROOTS = [".agents/", "support/docs/", "tests/"];
+const SCAN_FILES = new Set([
+  "chezmoi/src/.chezmoidata/runtime-tiers.yaml",
+  ".mise.toml",
+  "install.sh",
+]);
+const SCAN_EXTENSIONS = new Set([
+  ".md",
+  ".sh",
+  ".yaml",
+  ".yml",
+  ".toml",
+  ".txt",
+]);
+
+const PLANES = [
+  "chezmoi",
+  "apps",
+  "support",
+  "tests",
+  "\\.agents",
+  "\\.github",
+  "\\.claude",
+];
+
+const ROOT_FILES = [
+  "install\\.sh",
+  "install\\.test\\.sh",
+  "readme\\.md",
+  "agents\\.md",
+  "renovate\\.json",
+  "chezmoi\\.test\\.toml",
+  "tsconfig\\.json",
+  "deno\\.json",
+  "deno\\.lock",
+  "\\.mise\\.toml",
+  "\\.chezmoiroot",
+];
+
+// A plane path needs its slash: without it, prose like "supported" and
+// identifiers like `chezmoi_session_pre` look like paths. A root file is matched
+// whole, so `deno.json.tmpl` is not read as a reference to `deno.json`. Colons
+// are part of a name here: skill directories are `lochy:coding:effect-ts`.
+const PATH_TOKEN = new RegExp(
+  `(?<![\\w./@+-])((?:${PLANES.join("|")})/[A-Za-z0-9._@+~%/:\\-]*` +
+    `|(?:${ROOT_FILES.join("|")}))(?![\\w.@+~%-])`,
+  "g",
+);
+
+// Target paths can contain spaces (`Library/Application Support/...`), so a
+// match is extended across spaces for as long as the longer candidate resolves.
+const NEXT_SEGMENT = /^ [A-Za-z0-9._@+~%/:\\-]+/;
+
+const TRAILING_PUNCTUATION = /[.,;:!?)\]}>'"`]+$/;
+
+const isScanned = (path: string): boolean => {
+  if (SCAN_FILES.has(path)) return true;
+  if (!SCAN_ROOTS.some((root) => path.startsWith(root))) return false;
+  const dot = path.lastIndexOf(".");
+  return dot > path.lastIndexOf("/") &&
+    SCAN_EXTENSIONS.has(path.slice(dot));
+};
+
+export const findPathReferences = (
+  tree: Tree,
+): {
+  readonly violations: ReadonlyArray<Finding>;
+  readonly skipped: ReadonlyArray<Finding>;
+} => {
+  const index = buildIndex(tree);
+  const violations: Finding[] = [];
+  const skipped: Finding[] = [];
+
+  for (const file of tree.files) {
+    if (!isScanned(file)) continue;
+    const content = tree.read(file);
+    if (content === "") continue;
+    const insideFence = fenceTracker();
+    content.split("\n").forEach((line, offset) => {
+      const fenced = insideFence(line);
+      for (const match of line.matchAll(PATH_TOKEN)) {
+        const start = match.index;
+        const base = match[1]!.replace(TRAILING_PUNCTUATION, "");
+        let token = base;
+        let end = start + match[1]!.length;
+        // Extend across spaces while the longer candidate is the one that
+        // resolves; an unresolved token is reported as written, never extended.
+        while (token !== "" && !resolves(index, token)) {
+          const more = NEXT_SEGMENT.exec(line.slice(end));
+          if (more === null) break;
+          token = `${token}${more[0]}`.replace(TRAILING_PUNCTUATION, "");
+          end += more[0].length;
+        }
+        if (token !== "" && resolves(index, token)) continue;
+        const after = line[start + match[1]!.length] ?? "";
+        // A template expansion, glob or placeholder makes the literal string
+        // incomplete; it names no file, so it is not a path reference.
+        if (after !== "" && "<{$*".includes(after)) continue;
+        if (base === "") continue;
+        const finding: Finding = {
+          rule: "C5",
+          file,
+          line: offset + 1,
+          message: `path does not resolve: ${base}`,
+        };
+        (fenced ? skipped : violations).push(finding);
+      }
+    });
+  }
+  return { violations, skipped };
+};
+
+// ============================================================================
+// Evaluation
+// ============================================================================
+
+export const evaluate = (tree: Tree): Report => {
+  const root = readProjectionRoot(tree);
+  if (root.root === undefined) {
+    return { violations: root.findings, skipped: [] };
+  }
+  const refs = findPathReferences(tree);
+  return {
+    violations: [
+      ...root.findings,
+      ...checkProjectionTargets(tree, root.root),
+      ...checkBuildArtifacts(tree, root.root),
+      ...checkLifecycleScripts(tree, root.root),
+      ...refs.violations,
+    ],
+    skipped: refs.skipped,
+  };
+};
+
+// ============================================================================
+// Filesystem → Tree
+// ============================================================================
+
+const shouldRead = (file: string): boolean =>
+  file === ROOT_FILE || isScanned(file);
+
+const formatFinding = (finding: Finding): string =>
+  `${finding.file}:${finding.line}  [${finding.rule}] ${finding.message}`;
+
+const runLayout = (
+  repoRoot: string,
+): Effect.Effect<number, Error, FileSystem | Path> =>
+  Effect.gen(function* () {
+    const tree = yield* loadTree(repoRoot, shouldRead);
+    const report = evaluate(tree);
+
+    for (const finding of report.skipped) {
+      yield* Console.log(`SKIP  ${formatFinding(finding)}`);
+    }
+    if (report.violations.length > 0) {
+      for (const line of report.violations.map(formatFinding)) {
+        yield* Console.error(`FAIL  ${line}`);
+      }
+      yield* Console.error(
+        `${report.violations.length} violation(s). Run: mise run check:layout`,
+      );
+      return 1;
+    }
+
+    yield* Console.log(
+      `PASS  ${tree.files.length} paths checked, ${report.skipped.length} illustrative path(s) skipped`,
+    );
+    return 0;
+  });
+
+const layoutCommand = Command.make(
+  "check-layout",
+  { repoRoot: repoRootFlag },
+  ({ repoRoot }) =>
+    resolveRepoRoot(repoRoot).pipe(
+      Effect.flatMap(runLayout),
+      Effect.catchTag("RepoRootError", (error) =>
+        Console.error(`error ${error.message}`).pipe(Effect.as(1))),
+      Effect.flatMap((code) =>
+        Effect.sync(() => {
+          Deno.exit(code);
+        })
+      ),
+    ),
+);
+
+// ============================================================================
+// Entry point
+// ============================================================================
+
+if (import.meta.main) {
+  const NodeRuntime = await import(
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
+  );
+  const NodeServices = await import(
+    "npm:@effect/platform-node@4.1.7/NodeServices"
+  );
+
+  Command.run(layoutCommand, {
+    version: "0.0.0",
+  }).pipe(
+    Effect.provide(NodeServices.layer),
+    NodeRuntime.runMain,
+  );
+}
+
+// ============================================================================
+// Tests — pure logic over in-memory trees. Zero permission flags:
+//   deno test support/tools/check-layout
+// import.meta.main is false under `deno test`, so the CLI never fires.
+// ============================================================================
+
+const fixture = (files: Record<string, string>): Tree => ({
+  files: Object.keys(files).sort(),
+  read: (path) => files[path] ?? "",
+});
+
+const rules = (findings: ReadonlyArray<Finding>): ReadonlyArray<string> =>
+  [...new Set(findings.map((finding) => finding.rule))].sort();
+
+if (!import.meta.main) {
+  Deno.test("C1 accepts a projection root that exists", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/dot_zshrc": "x",
+      "readme.md": "# hi\n",
+    }));
+    assertEq(report.violations.length, 0, "expected a clean fixture");
+  });
+
+  Deno.test("C1 rejects a projection root that does not exist", () => {
+    const report = evaluate(fixture({ ".chezmoiroot": "nowhere/src\n" }));
+    assertEq(report.violations.length, 1, "expected one C1 violation");
+    assertEq(report.violations[0]!.file, ".chezmoiroot", "file");
+    assertEq(
+      report.violations[0]!.message,
+      "projection root does not exist: nowhere/src",
+      "message",
+    );
+  });
+
+  Deno.test("C1 rejects an absolute projection root", () => {
+    const report = evaluate(fixture({ ".chezmoiroot": "/etc\n" }));
+    assertEq(report.violations.length, 1, "expected one C1 violation");
+  });
+
+  Deno.test("C1 rejects a source name that decodes above the projection root", () => {
+    // `dot_.` decodes to `..`, which would place the target outside $HOME.
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/dot_.": "x",
+    }));
+    assertEq(report.violations.length, 1, "expected one C1 violation");
+    assertEq(report.violations[0]!.file, "chezmoi/src/dot_.", "file");
+  });
+
+  Deno.test("C2 rejects tests, build config and lockfiles under the projection root", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/app/test/engine.ts": "x",
+      "chezmoi/src/app/engine.test.ts": "x",
+      "chezmoi/src/app/tsconfig.json": "{}",
+      "chezmoi/src/app/bun.lock": "x",
+      "chezmoi/src/node_modules/effect/package.json": "{}",
+      "chezmoi/src/private_dot_local/bin/tsconfig.json.tmpl": "{}",
+    }));
+    assertEq(report.violations.length, 5, "expected five C2 violations");
+    assertEq(rules(report.violations).join(","), "C2", "rule");
+  });
+
+  Deno.test("C3 rejects a lifecycle script outside .chezmoiscripts", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/run_once_after_install-999-thing.sh": "x",
+      "support/scripts/run_onchange_after_install-998-other.sh": "x",
+    }));
+    assertEq(report.violations.length, 2, "expected two C3 violations");
+    assertEq(rules(report.violations).join(","), "C3", "rule");
+  });
+
+  Deno.test("C3 accepts lifecycle scripts in .chezmoiscripts", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/.chezmoiscripts/run_once_after_install-999-thing.sh.tmpl":
+        "x",
+    }));
+    assertEq(report.violations.length, 0, "expected a clean fixture");
+  });
+
+  Deno.test("C5 ignores an illustrative path inside a fence but reports it", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/dot_zshrc": "x",
+      ".agents/notes.md": [
+        "```bash",
+        "chezmoi/src/does-not-exist",
+        "```",
+        "chezmoi/src/dot_zshrc resolves and is outside a fence",
+      ].join("\n"),
+    }));
+    assertEq(report.violations.length, 0, "fenced path must not fail");
+    assertEq(report.skipped.length, 1, "fenced path must be reported");
+    assertEq(report.skipped[0]!.line, 2, "line number");
+  });
+
+  Deno.test("C5 rejects an unresolved path outside a fence", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/dot_zshrc": "x",
+      ".agents/notes.md": "see chezmoi/src/does-not-exist for detail\n",
+    }));
+    assertEq(report.violations.length, 1, "expected one C5 violation");
+    assertEq(report.violations[0]!.file, ".agents/notes.md", "file");
+    assertEq(report.violations[0]!.line, 1, "line");
+    assertEq(
+      report.violations[0]!.message,
+      "path does not resolve: chezmoi/src/does-not-exist",
+      "message",
+    );
+  });
+
+  Deno.test("a deliberately broken tree fails every rule at once", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/dot_.": "x",
+      "chezmoi/src/app/test/engine.ts": "x",
+      "chezmoi/src/run_onchange_after_install-999-thing.sh": "x",
+      ".agents/notes.md": "chezmoi/src/missing\n",
+    }));
+    assertEq(report.violations.length, 4, "expected one violation per rule");
+    assertEq(
+      rules(report.violations).join(","),
+      "C1,C2,C3,C5",
+      "every rule fires",
+    );
+  });
+}
+
+function assertEq<T>(actual: T, expected: T, label: string): void {
+  if (actual !== expected) {
+    throw new Error(
+      `assertion failed (${label}): ${JSON.stringify(actual)} !== ${
+        JSON.stringify(expected)
+      }`,
+    );
+  }
+}

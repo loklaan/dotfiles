@@ -1,0 +1,44 @@
+# projects.yaml — registry of shipped applications.
+#
+# The `apps/` plane holds every program with a build step or a test suite; the
+# projection plane (`chezmoi/src/`) holds only inert content that can be copied
+# verbatim (ADR 0001). This file is the advertising point: an app that is not
+# listed here is not built, tested, or deployed by the repository.
+#
+# `check-projects` reads this file and runs each gate verbatim, in order, with
+# the working directory set to `path`. A gate failure fails `mise run check`.
+#
+# Schema (one entry per app):
+#   name       stable identifier, also used in check output
+#   path       repo-relative app directory (the build/test working directory)
+#   runtime    bun | node | deno — what the gate commands expect on PATH
+#   gate       ordered command lines that build and test the app; no shell
+#   deploy     how the app reaches a machine
+#                target          target path (a symlink, in this entry)
+#                mode            symlink | artefact
+#                materialised_by chezmoi — the materialisation point lives in
+#                                the projection plane
+#   notes      free text: why the app is here, and debts worth knowing
+projects:
+  - name: web-tools
+    path: apps/web-tools
+    runtime: bun
+    gate:
+      - bun install --frozen-lockfile
+      - bun run typecheck
+      - bun run build
+      - bun test test
+    deploy:
+      target: ~/.local/share/dotfiles/web-tools
+      mode: symlink
+      materialised_by: chezmoi
+    notes: >-
+      Web-fetch capability for OpenCode, loaded through a plugin symlink.
+      Interim deploy: symlink_web-tools.tmpl materialises the deployed path as a
+      symlink to the working tree, and script 074 builds through it. That is a
+      known violation of I2 and I6 — the target must be a built artefact, not a
+      pointer into the checkout. Phase 2c replaces it with an atomic
+      materialisation of dist/entry.js by script 074, which becomes the declared
+      materialisation point. One-off mechanism, not a general pattern: N=1,
+      Bun-specific, no artefact pinning. See
+      support/docs/adr/0001-repo-layout.md, "Build and materialisation — one-off".

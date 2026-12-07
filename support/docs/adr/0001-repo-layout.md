@@ -86,11 +86,11 @@ tools happen to be implemented today.
 
 | ID | Invariant | Enforcement |
 |---|---|---|
-| C1 | The repository is a valid chezmoi source tree: `.chezmoiroot` resolves, every managed target is under `$HOME`, and no source path escapes it. | `check-layout` runs `chezmoi managed` and asserts every target is under `$HOME`; a dry-run apply is clean. |
+| C1 | The repository is a valid chezmoi source tree: `.chezmoiroot` resolves, every managed target is under `$HOME`, and no source path escapes it. | `check-layout` requires `.chezmoiroot` to name an existing relative directory and decodes every source name, failing any that becomes absolute or `..`. Static, so it is correct in a linked worktree. |
 | C2 | Nothing under `chezmoi/src/` carries tests, build configuration, or a project lockfile. | `check-layout` scans `chezmoi/src` for test/build/lock artefacts and fails on a hit. |
 | C3 | All lifecycle scripts live in `chezmoi/src/.chezmoiscripts`. | `check-layout` asserts no `run_*` script exists outside that directory. |
 | C4 | Every shipped app declares its runtime and gate in `support/projects.yaml`, and the umbrella check runs it. | `check-projects` reads the manifest and runs each app's declared check; `check` depends on it. |
-| C5 | Every path reference resolves — documentation links and path strings alike. | `check-refs` resolves `include` targets, relative links and recorded path strings. |
+| C5 | Every path reference resolves — documentation links and path strings alike. | `check-refs` resolves `include`/`includeTemplate` targets and relative links; `check-layout` resolves recorded `<plane>/<path>` strings (C5-paths). Illustrative targets (fenced, placeholder syntax) are reported as `SKIP`, never silently dropped. |
 | C6 | A bare clone bootstraps with `install.sh` alone. | `install.test.sh` runs the bootstrap in a clean container from dummy data. |
 | C7 | No personal infrastructure appears in committed files. | Review, plus `check-refs` scanning for known-shape leaks (hostnames, remote paths, key material). |
 
@@ -144,9 +144,113 @@ phase can be reverted independently.
 3. **`apps/` and `support/`.** Move `web-tools` to `apps/` (**done**),
    introduce `support/tools/`, `support/lib/`, `support/tests/`,
    `support/projects.yaml`, and the `check` umbrella; rename repo-only `df-`
-   tools (**pending**).
+   tools (**done**).
 
 **Rollback:** revert the phase's commit. Phase 1 is a pure move plus
 `.chezmoiroot` and include-depth edits, so reverting restores the previous source
 root with no state to reconstruct — chezmoi's script state is keyed by
 root-relative target name, which the move preserves.
+
+## Build and materialisation — one-off
+
+`apps/web-tools` is the repository's only shipped application. How it reaches a
+machine is a **one-off mechanism, not a pattern**, and this section exists so
+nobody reads it as the sanctioned template for app number two.
+
+### Mechanism (interim) — a symlink into the checkout
+
+The app builds **in place** in the checkout:
+
+```bash
+cd apps/web-tools
+bun install --frozen-lockfile
+bun run build          # bundles src/host/entry.ts to dist/entry.js
+```
+
+Today `chezmoi/src/private_dot_local/share/dotfiles/symlink_web-tools.tmpl`
+materialises `~/.local/share/dotfiles/web-tools` as a **symlink** to the
+checkout, and `run_onchange_after_install-074-web-tools.sh.tmpl` builds through
+it. The symlink target is derived from the source dir, so it works from any
+clone or worktree.
+
+That deploy is **interim, and a known violation of I2 and I6.** The materialised
+target must be a built artefact, not a pointer into a working tree. A pointer
+makes the deployed path whatever the checkout happens to hold — a dirty tree, an
+uncommitted experiment, a missing `dist/`, or another worktree's state — with no
+boundary between "edited in the repo" and "running".
+
+### Decision (phase 2c) — materialise the bundle
+
+Replace the symlink with a built artefact. Script 074 materialises
+`dist/entry.js` into `~/.local/share/dotfiles/web-tools` and swaps it in
+**atomically**: stage the new file beside the target, then rename it over the
+old one, so a failed build or copy leaves the previous artefact in place and no
+half-deployed target ever exists (I4).
+
+**Script 074 is the declared materialisation point** (I2). The symlink template
+is removed, and `support/projects.yaml` names the artefact and its deploy script
+rather than a symlink.
+
+Build output is never committed: `apps/web-tools/.gitignore` excludes `dist/`
+and `node_modules/`, and only `src/`, `test/`, `package.json`, `bun.lock` and
+`tsconfig.json` are tracked (I3).
+
+### Why it is one-off, not a pattern
+
+- **N=1.** There is exactly one app, and a mechanism with no second caller has no
+  generalisation to prove.
+- **Bun-specific.** The install and bundle steps assume Bun (or the Bun embedded
+  in OpenCode, via `BUN_BE_BUN=1`), and the build invocation is Bun's exact flag
+  shape.
+- **No artefact pinning.** The bundle is built from the live checkout on the
+  machine and is neither hashed nor signed, so a deployed file cannot be traced
+  to the commit that produced it.
+- **Nothing generalises.** An app with a different runtime, a different lockfile,
+  or a multi-step build would need its own mechanism; generalising now would mean
+  guessing.
+
+### Known debt, stated plainly
+
+- **The symlink is a live violation until phase 2c lands.** A dirty checkout, an
+  uncommitted experiment, or a missing `dist/` is visible to the thing that loads
+  it, because the target is the working tree itself.
+- **Even as an artefact, the bundle comes from whatever the checkout holds.** The
+  build reads the working tree, so a dirty checkout deploys an artefact with no
+  provenance: the runtime stops seeing the tree, but the build still does (I6,
+  recorded here and in `support/projects.yaml`).
+- **The rebuild gate hashes the app source, not just the script.** The
+  `run_onchange_after_install-074-web-tools.sh.tmpl` template embeds a content
+  hash over `src/**`, `package.json`, `bun.lock` and `tsconfig.json` (plus the app
+  location), so editing a source file re-renders the script and forces a rebuild.
+  Before that change the gate hashed only the script itself, so a source edit
+  could leave a stale bundle. `test/` is deliberately excluded: a test edit does
+  not change the bundle.
+
+### Revisit triggers
+
+Replace this mechanism when any of these becomes true:
+
+1. a second app wants to deploy;
+2. an app needs a runtime or lock the root plane doesn't provide;
+3. an app must run where the source checkout isn't present;
+4. reproducible or pinned builds matter (CI, release, another user);
+5. an app needs a service unit whose run line depends on build output.
+
+### Invariants any replacement must keep
+
+| ID | Invariant |
+|---|---|
+| I1 | Sources live in `apps/`; nothing with a build or test step lives in `chezmoi/src/`. |
+| I2 | Exactly one declared materialisation point exists per app, and it is named in `support/projects.yaml`. |
+| I3 | Build output (`dist/`, `node_modules/`, equivalents) is never committed. |
+| I4 | Deploy is idempotent and reversible, and a failed deploy leaves no half-deployed target. |
+| I5 | The root check builds and tests every app, or states that an app is untested. |
+| I6 | Any runtime dependency on the working tree is stated as debt, in the ADR and in the registry entry. |
+
+### Known defect found in phase 1
+
+`df-effect-v4-reference` renames a read-only version directory **before**
+relaxing its permissions. APFS refuses to rename a read-only directory even when
+its parent is writable, so the rename fails and leaves a stuck `pending: remove`
+entry in `ownership.json`. That is a tool defect, not a layout problem, and is to
+be fixed separately.

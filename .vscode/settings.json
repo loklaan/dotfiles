@@ -2,12 +2,16 @@
   "deno.config": "./deno.json",
   "deno.enable": true,
   "deno.enablePaths": [
-    "chezmoi/src/private_dot_local/bin"
+    "chezmoi/src/private_dot_local/bin",
+    "support"
   ],
   "files.associations": {
     "**/chezmoi/src/private_dot_local/bin/executable_cw": "typescript",
     "**/chezmoi/src/private_dot_local/bin/executable_df-json-escape": "typescript",
-    "**/chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes": "typescript",
+    "**/support/tools/check-layout": "typescript",
+    "**/support/tools/check-projects": "typescript",
+    "**/support/tools/check-refs": "typescript",
+    "**/support/tools/check-runtimes": "typescript",
     "**/chezmoi/src/private_dot_local/bin/executable_df-task-chezmoi-update": "typescript",
     "**/chezmoi/src/private_dot_local/bin/executable_df-task-mise-upgrade": "typescript",
     "**/chezmoi/src/private_dot_local/bin/executable_notify": "typescript",

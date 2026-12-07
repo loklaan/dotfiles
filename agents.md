@@ -62,6 +62,10 @@ inside that tree. It deploys as a symlink from
 
 - `./install.test.sh` — end-to-end install in Docker from dummy data.
 - `tests/` — targeted shell suites; `tests/README.md` describes the set.
-- `mise run lint` — format, lint and runtime-tier checks for the Deno tools.
-- The `check-refs` skill — referential integrity across rules, resources and
-  diagrams.
+- `mise run check` — repository checks: the layout invariants, the runtime-tier
+  manifest, referential integrity, and every app's build/test gate.
+- `mise run lint` — format and lint the Deno+Effect tools, including the
+  repo-only tools in `support/tools/`.
+- The `check-refs` skill — the network-dependent referential audits (upstream
+  provenance, skill accuracy, diagram freshness). `mise run check:refs` is its
+  offline floor.

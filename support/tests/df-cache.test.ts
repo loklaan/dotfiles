@@ -3,7 +3,10 @@ import * as PlatformError from "npm:effect@4.1.7/PlatformError";
 import * as Sink from "npm:effect@4.1.7/Sink";
 import { ChildProcessSpawner } from "npm:effect@4.1.7/process";
 
-import { run } from "./df-cache.ts";
+// Repo-only test for the deployed lib module: support/tests is outside the
+// projection plane, so the import reaches into chezmoi/src by path (ADR 0001,
+// C2: nothing with a test suite lives under chezmoi/src).
+import { run } from "../../chezmoi/src/private_dot_local/lib/df-cache.ts";
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 

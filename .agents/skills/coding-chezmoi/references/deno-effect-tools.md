@@ -250,7 +250,7 @@ three-part act.
 
    **A from-scratch regen must cache every tool holding a unique specifier**,
    not just one. The lock is a union: drop it and cache only `executable_cw` and
-   you silently lose `jsr:@std/yaml@1` (only `df-lint-runtimes` and `df-skills`
+   you silently lose `jsr:@std/yaml@1` (only `check-runtimes` and `df-skills`
    import it), and those tools then die at startup with
    `The lockfile is out of date`. Enumerate the distinct specifiers first, and
    exclude `transcribe` (it runs `--no-lock` by design — see the exemption
@@ -974,24 +974,28 @@ Rules:
 
 ---
 
-## 7. Mise Lint Convention
+## 7. Mise Check and Lint Convention
+
+`mise run check` answers "is this repository still correct?" (layout, runtimes,
+references, apps); `mise run lint` stays pure format/lint of the source. The
+repo-only tools live in `support/tools/` and carry no `df-` prefix.
 
 The runtime-tier manifest (`chezmoi/src/.chezmoidata/runtime-tiers.yaml`) is the
-source of truth for runnable files. `executable_df-lint-runtimes` is its only
-parser, so `.mise.toml` has no second YAML implementation and no PyYAML
+source of truth for deployed runnable files. `support/tools/check-runtimes` is
+its only parser, so `.mise.toml` has no second YAML implementation and no PyYAML
 dependency. Its `list-deno` subcommand prints the manifest's Deno runnable paths
 as a space-separated list for the format and lint commands.
 
 ```toml
 # .mise.toml
-[tasks."lint:runtimes"]
-description = "Check every runnable is in the runtime-tier manifest with matching lang"
-run = "deno run -q --no-prompt --allow-read --allow-env --allow-run chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes"
+[tasks."check:runtimes"]
+description = "Check every deployed runnable is in the runtime-tier manifest with matching lang"
+run = "deno run -q --no-prompt --allow-read support/tools/check-runtimes"
 
 [tasks."lint:list-deno"]
 description = "Print the manifest's deno runnables (space-separated)"
 hide = true
-run = "deno run -q --no-prompt --allow-read --allow-env --allow-run chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes list-deno"
+run = "deno run -q --no-prompt --allow-read support/tools/check-runtimes list-deno"
 
 [tasks."lint:tmpl"]
 description = "Type-check and lint the templated deno tools via a chezmoi render"
@@ -1027,8 +1031,8 @@ run = [
 ]
 
 [tasks.lint]
-description = "Format-check, lint, and tier-check all Deno+Effect tools"
-depends = ["lint:runtimes", "lint:tmpl", "lint:template"]
+description = "Format-check and lint all Deno+Effect tools"
+depends = ["lint:tmpl", "lint:template", "lint:support"]
 run = [
   "deno fmt --ext=ts --check $(mise run lint:list-deno)",
   "deno fmt --check .agents/skills/coding-chezmoi/references/deno-effect-tools.md",
@@ -1036,10 +1040,12 @@ run = [
 ]
 ```
 
-- **`lint:runtimes`** checks that every runnable on disk is registered, each
-  manifest `lang` matches the shebang-derived language, and no bootstrap-tier
-  script has a Deno shebang. Add a new tool to `runtime-tiers.yaml` with its
-  path, tier, and `lang: deno`, rather than adding it to `.mise.toml`.
+- **`check:runtimes`** checks that every deployed runnable on disk is
+  registered, each manifest `lang` matches the shebang-derived language, and no
+  bootstrap-tier script has a Deno shebang. Add a new deployed tool to
+  `runtime-tiers.yaml` with its path, tier, and `lang: deno`, rather than adding
+  it to `.mise.toml`. Repo-only tools in `support/tools/` are deliberately
+  absent from the manifest.
 - **`lint:list-deno`** is hidden because it exists only to feed the other tasks.
   Run `mise run lint:list-deno` to inspect the derived list.
 - **`lint:tmpl`** renders each manifest-listed `.tmpl` Deno tool through chezmoi
@@ -1052,10 +1058,13 @@ run = [
 - **`lint:template`** gates `deno-effect-tool.template.ts`, which seeds every
   new tool but is not a manifest runnable: it type-checks the template, runs its
   zero-permission tests, and format-checks and lints it.
-- **`lint`** runs `lint:runtimes`, `lint:tmpl` and `lint:template`,
-  format-checks the manifest-derived Deno list and this guide, then lints that
-  list. It excludes `no-import-prefix` because the repository uses inline `npm:`
-  specifiers rather than a `deno.json` import map. Run `mise run lint`.
+- **`lint:support`** type-checks, tests, format-checks and lints the repo-only
+  tools in `support/tools/`, which no other lint task sees.
+- **`lint`** runs `lint:tmpl`, `lint:template` and `lint:support`, format-checks
+  the manifest-derived Deno list and this guide, then lints that list. It
+  excludes `no-import-prefix` because the repository uses inline `npm:`
+  specifiers rather than a `deno.json` import map. Run `mise run lint`, and
+  `mise run check` before calling a change verified.
 
 ---
 

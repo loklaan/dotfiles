@@ -220,7 +220,7 @@ key.
 ## Related credentials and logs
 
 [Secrets Architecture](../rules/secrets-architecture.md) owns logging/xtrace and
-private atomic-write invariants. OpenCode's auth modifier is
-`chezmoi/src/private_dot_local/share/opencode/modify_private_auth.json`; it updates both
-account-key entries while preserving unrelated providers and existing
-credentials when BWS returns empty.
+private atomic-write invariants. OpenCode V2 owns its own credentials; chezmoi
+no longer renders an auth modifier or an `auth.json`, so there are no account-key
+entries to merge here. Only the provider's API key reaches configuration, as
+described in [JTBD](../resources/jtbd.md).

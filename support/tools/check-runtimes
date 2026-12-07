@@ -1,10 +1,12 @@
-#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --no-prompt --allow-read --allow-env --allow-run
+#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --no-prompt --allow-read
 
-// df-lint-runtimes — enforce the runtime-tier manifest contract.
+// check-runtimes — enforce the runtime-tier manifest contract.
 //
-// Reads chezmoi/src/.chezmoidata/runtime-tiers.yaml from the chezmoi source repo and
-// compares it with runnable source files on disk. The manifest is the source of
-// truth for bootstrap/runtime tiering and shebang-derived language labels.
+// Repo-only tool (support/tools), so it carries no `df-` prefix and never
+// deploys: it checks the repository, it is not part of what the repository
+// becomes. Reads chezmoi/src/.chezmoidata/runtime-tiers.yaml and compares it
+// with runnable source files on disk. The manifest is the source of truth for
+// bootstrap/runtime tiering and shebang-derived language labels.
 // Effect v4 import paths verified against effect@4.1.7.
 
 import { Array as Arr, Console, Data, Effect, Schema } from "npm:effect@4.1.7";
@@ -12,13 +14,13 @@ import { FileSystem } from "npm:effect@4.1.7/FileSystem";
 import { Path } from "npm:effect@4.1.7/Path";
 import { Command, Flag } from "npm:effect@4.1.7/cli";
 import { parse as parseYaml } from "jsr:@std/yaml@^1";
-import { resolveRepoRoot } from "../lib/df-source.ts";
+import { resolveRepoRoot } from "../lib/repo.ts";
 
-// Repo files resolve against the repo root, never the process cwd, so the
-// deployed tool works from any directory.
+// Repo files resolve against the repo root, never the process cwd, so the check
+// reports the same result from any directory (including a linked worktree).
 const repoRootFlag = Flag.String("repo-root").pipe(
   Flag.withDescription(
-    "dotfiles repo root (default: derived from chezmoi source-path)",
+    "dotfiles repo root (default: walked up from this module)",
   ),
   Flag.withDefault(""),
 );
@@ -271,7 +273,7 @@ const lintRuntimes = (
         yield* Console.error(line);
       }
       yield* Console.error(
-        `${violations.length} violation(s). Run: mise run lint:runtimes`,
+        `${violations.length} violation(s). Run: mise run check:runtimes`,
       );
       return 1;
     }
@@ -313,7 +315,7 @@ const withRoot = (
 ) =>
   resolveRepoRoot(override).pipe(
     Effect.flatMap(use),
-    Effect.catchTag("SourceRootError", (e) =>
+    Effect.catchTag("RepoRootError", (e) =>
       Console.error(`error ${e.message}`).pipe(Effect.as(1))),
     Effect.flatMap((code) =>
       Effect.sync(() => {
@@ -329,7 +331,7 @@ const listDenoCommand = Command.make(
 );
 
 const lintCommand = Command.make(
-  "df-lint-runtimes",
+  "check-runtimes",
   { repoRoot: repoRootFlag },
   ({ repoRoot }) => withRoot(repoRoot, lintRuntimes),
 ).pipe(Command.withSubcommands([listDenoCommand]));
@@ -381,7 +383,7 @@ if (import.meta.main) {
 
 // ============================================================================
 // Tests — pure logic only. Must pass OFFLINE with ZERO permission flags:
-//   deno test chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes
+//   deno test support/tools/check-runtimes
 // import.meta.main is false under `deno test`, so the CLI never fires.
 // ============================================================================
 

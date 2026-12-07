@@ -5,8 +5,8 @@
 Chezmoi maps source paths in this repo to target paths under `~/` using [source state attributes](https://www.chezmoi.io/reference/source-state-attributes/) as filename prefixes.
 
 **Key rules:**
-- `~/.` (dotfiles) → `chezmoi/src/dot_`
-- `~/` (regular files) → `chezmoi/src/`
+- `~/.` (dotfiles) → `chezmoi/src/dot_<name>`
+- `~/` (regular files) → `chezmoi/src/<name>`
 - Private directories/files → prefix with `private_`
 - Executable files → prefix with `executable_`
 - Templates → suffix with `.tmpl`
@@ -16,17 +16,17 @@ Chezmoi maps source paths in this repo to target paths under `~/` using [source 
 | `~/.local/lib/` | `chezmoi/src/private_dot_local/lib/` |
 | `~/.local/share/dotfiles/skills/<id>/` | `chezmoi/src/private_dot_local/share/dotfiles/skills/<id>/` |
 | `~/.config/zsh/` | `chezmoi/src/private_dot_config/private_zsh/` |
-| `~/.bashrc` | `chezmoi/src/dot_bashrc` |
-| `~/.ssh/config` | `chezmoi/src/private_dot_ssh/config` |
-| `~/bin/script` | `chezmoi/src/bin/executable_script` |
+| `~/.zshenv` | `chezmoi/src/private_dot_zshenv` |
+| `~/.gnupg/` | `chezmoi/src/private_dot_gnupg/` |
+| `~/.local/bin/<tool>` | `chezmoi/src/private_dot_local/bin/executable_<tool>` |
 
 | Task | Create/edit in source |
 |---|---|
 | Add to `~/.local/lib/` | `chezmoi/src/private_dot_local/lib/` |
-| Create `~/.config/git/config` | `chezmoi/src/private_dot_config/git/config` |
-| Add script to `~/.local/bin/` | `chezmoi/src/private_dot_local/bin/executable_scriptname` |
+| Create `~/.config/git/config` | `chezmoi/src/private_dot_config/private_git/modify_config` |
+| Add script to `~/.local/bin/` | `chezmoi/src/private_dot_local/bin/executable_<name>` |
 | Update `~/.zshrc` | `chezmoi/src/.chezmoitemplates/zshrc-body` (wrapped by `chezmoi/src/modify_private_dot_zshrc`) |
-| Create templated `~/.npmrc` | `chezmoi/src/private_dot_npmrc.tmpl` |
+| Create templated `~/.npmrc` | `chezmoi/src/symlink_dot_npmrc.tmpl` |
 
 To find the source path for any target: `chezmoi source-path <target-path>`
 
@@ -233,20 +233,20 @@ Scripts sharing a subject share a topic; the topic is always lowercase.
 
 ### Adding a Bash Script
 
-1. Create: `chezmoi/src/private_dot_local/bin/executable_scriptname{.tmpl}`
+1. Create: `chezmoi/src/private_dot_local/bin/executable_<name>{.tmpl}`
 2. Use the bash boilerplate from [coding-patterns.md](coding-patterns.md)
 3. Implement logic in `main()`
 4. Test: `chezmoi apply --dry-run --verbose`
 
 ### Adding a Zsh Module
 
-1. Create: `chezmoi/src/private_dot_config/private_zsh/init/name.zsh.tmpl`
+1. Create: `chezmoi/src/private_dot_config/private_zsh/init/<name>.zsh.tmpl`
 2. Use the file header style from [coding-patterns.md](coding-patterns.md)
 3. Source it in `chezmoi/src/.chezmoitemplates/zshrc-body` or another init module
 
 ### Adding a Lifecycle Script
 
-1. Create: `chezmoi/src/.chezmoiscripts/run_after_install-NNN-description.sh.tmpl`
+1. Create: `chezmoi/src/.chezmoiscripts/run_after_install-NNN-<description>.sh.tmpl`
 2. Use the lifecycle prelude (see coding-patterns.md § Lifecycle scripts)
 3. Choose prefix: `run_` (every apply), `run_once_`, or `run_onchange_` with
    a content-hash comment of everything the script depends on
@@ -254,15 +254,15 @@ Scripts sharing a subject share a topic; the topic is always lowercase.
 
 ### Adding External Archives
 
-1. Create: `chezmoi/src/.chezmoiexternals/name.toml.tmpl`
+1. Create: `chezmoi/src/.chezmoiexternals/<name>.toml.tmpl`
 2. Define archives with target paths
 3. Use templating for OS-specific paths
 4. Test: `chezmoi apply --dry-run --verbose`
 
 ### Sharing Template Logic
 
-1. Create: `chezmoi/src/.chezmoitemplates/name-tmpl` (NO `.tmpl` suffix)
-2. Use in templates: `{{ includeTemplate "name-tmpl" . }}`
+1. Create: `chezmoi/src/.chezmoitemplates/<name>` (NO `.tmpl` suffix)
+2. Use in templates: `{{ includeTemplate "<name>" . }}`
 
 ### Testing Changes
 
@@ -286,10 +286,11 @@ tools like mise:
 Message: remote was just created and must be visible in config: Find(RefSpec { ... NegativeGlobPattern ... })
 ```
 
-Permanent fix (applied on work machines automatically):
-`chezmoi/src/.chezmoiscripts/run_after_install-058-fix-system-gitconfig-refspec.sh.tmpl`
-strips the refspec and registers a `managedconfig.optout` entry — a
-convention some provisioning tools honour to skip re-managing specific keys.
+Permanent fix (applied on work machines automatically) strips the refspec and
+registers a `managedconfig.optout` entry — a convention some provisioning tools
+honour to skip re-managing specific keys. This was a bespoke `run_after_`
+lifecycle script until the numbered scripts were replaced with native chezmoi
+features; the fix itself is unchanged.
 
 Fallback workaround for other Rust git consumers: disable gix in mise
 (`~/.config/mise/config.toml`):

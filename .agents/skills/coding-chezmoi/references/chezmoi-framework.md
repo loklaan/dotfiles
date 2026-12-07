@@ -169,7 +169,7 @@ Usage:
 
 ### `.chezmoiroot`
 
-Defines the root directory for managed files. Contains a single line (`chezmoi/src`), making `chezmoi/src/dot_bashrc` map to `~/.bashrc`.
+Defines the root directory for managed files. Contains a single line (`chezmoi/src`), making `chezmoi/src/private_dot_zshenv` map to `~/.zshenv`.
 
 ## Go Template Syntax
 

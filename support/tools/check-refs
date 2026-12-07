@@ -1,0 +1,491 @@
+#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --no-prompt --allow-read
+
+// check-refs — referential integrity of the repository, statically.
+//
+// Repo-only tool (support/tools): no `df-` prefix, never deployed.
+//
+// The `check-refs` skill covers the network-dependent, judgement-heavy audits
+// (upstream provenance, skill accuracy, diagram freshness). This tool is its
+// deterministic floor, the part a gate can run offline:
+//
+//   R1  Every relative Markdown link / HTML src|href|srcset target resolves,
+//       relative to the file that contains it.
+//   R2  Every chezmoi `include "path"` target resolves relative to the source
+//       directory, and every `includeTemplate "name"` resolves either there or
+//       under `.chezmoitemplates`.
+//
+// Recorded `<plane>/<path>` strings are NOT re-scanned here: check-layout owns
+// that (C5-paths), so one path string has exactly one owner.
+//
+// ILLUSTRATIVE TARGETS: a link inside a fenced block, or one written with
+// placeholder syntax (`<name>`, `{x}`, `*`, `[...]`, `~`), names no file by
+// design. Those are printed as SKIP lines with file:line and counted, never
+// silently dropped. An unresolved concrete target is a failure.
+//
+// Effect v4 import paths verified against effect@4.1.7.
+
+import { Console, Effect } from "npm:effect@4.1.7";
+import { FileSystem } from "npm:effect@4.1.7/FileSystem";
+import { Path } from "npm:effect@4.1.7/Path";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
+import { resolveRepoRoot } from "../lib/repo.ts";
+import {
+  buildIndex,
+  fenceTracker,
+  loadTree,
+  resolves,
+  type Tree,
+} from "../lib/tree.ts";
+
+const repoRootFlag = Flag.String("repo-root").pipe(
+  Flag.withDescription(
+    "dotfiles repo root (default: walked up from this module)",
+  ),
+  Flag.withDefault(""),
+);
+
+const ROOT_FILE = ".chezmoiroot";
+
+export interface Finding {
+  readonly rule: "R1" | "R2";
+  readonly file: string;
+  readonly line: number;
+  readonly message: string;
+}
+
+export interface Report {
+  /** Failures: a non-empty list fails the check. */
+  readonly violations: ReadonlyArray<Finding>;
+  /** Illustrative or deployed-path targets: reported, does not fail. */
+  readonly skipped: ReadonlyArray<Finding>;
+}
+
+// ============================================================================
+// Path helpers
+// ============================================================================
+
+/** POSIX-style normalisation; returns null when the path escapes the repo. */
+export const normalise = (path: string): string | null => {
+  const out: string[] = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") {
+      if (out.length === 0) return null;
+      out.pop();
+      continue;
+    }
+    out.push(part);
+  }
+  return out.join("/");
+};
+
+const dirname = (path: string): string => {
+  const at = path.lastIndexOf("/");
+  return at === -1 ? "" : path.slice(0, at);
+};
+
+/** A URL, anchor, absolute path or deployed (`~`) path names no repo file. */
+const isExternal = (target: string): boolean =>
+  target === "" ||
+  target.startsWith("#") ||
+  target.startsWith("/") ||
+  target.startsWith("~") ||
+  target.startsWith("//") ||
+  /^[A-Za-z][A-Za-z0-9+.-]*:/.test(target);
+
+const PLACEHOLDER_NAMES = new Set([
+  "url",
+  "link",
+  "href",
+  "path",
+  "file",
+  "example",
+  "target",
+]);
+
+/** Template syntax, globs, regex fragments and placeholder names. */
+const isIllustrative = (target: string): boolean => {
+  if (/[<>{}[\]()\\$*]/.test(target) || target.includes("{{")) return true;
+  const base = (stripFragment(target).split("/").pop() ?? "").replace(
+    /\.[^.]+$/,
+    "",
+  );
+  return PLACEHOLDER_NAMES.has(base.toLowerCase());
+};
+
+const stripFragment = (target: string): string => {
+  const hash = target.indexOf("#");
+  const query = target.indexOf("?");
+  const cut = [hash, query].filter((at) => at !== -1);
+  return cut.length === 0 ? target : target.slice(0, Math.min(...cut));
+};
+
+// ============================================================================
+// R1 — relative links resolve
+// ============================================================================
+
+const LINK_PATTERNS: ReadonlyArray<RegExp> = [
+  // [text](target) and [text](target "title")
+  /\[[^\]]*\]\(([^)\s]+)/g,
+  // [label]: target
+  /^\s{0,3}\[[^\]]+\]:\s*(\S+)/g,
+  // src="..." / href="..." (inline HTML in docs)
+  /\b(?:src|href)="([^"]+)"/g,
+];
+
+const SRCSET = /\bsrcset="([^"]+)"/g;
+
+/** Every link target in one file, with line number and fence state. */
+export const linkTargets = (
+  content: string,
+): ReadonlyArray<
+  { readonly target: string; readonly line: number; readonly fenced: boolean }
+> => {
+  const out: { target: string; line: number; fenced: boolean }[] = [];
+  const inFence = fenceTracker();
+  content.split("\n").forEach((text, offset) => {
+    const fenced = inFence(text);
+    const push = (raw: string) => {
+      const target = stripFragment(raw.trim());
+      if (target !== "") out.push({ target, line: offset + 1, fenced });
+    };
+    for (const pattern of LINK_PATTERNS) {
+      for (const match of text.matchAll(pattern)) push(match[1]!);
+    }
+    for (const match of text.matchAll(SRCSET)) {
+      for (const candidate of match[1]!.split(",")) {
+        push(candidate.trim().split(/\s+/)[0] ?? "");
+      }
+    }
+  });
+  return out;
+};
+
+export const checkLinks = (tree: Tree): Report => {
+  const index = buildIndex(tree);
+  const violations: Finding[] = [];
+  const skipped: Finding[] = [];
+
+  for (const file of tree.files) {
+    if (!file.endsWith(".md")) continue;
+    for (const { target, line, fenced } of linkTargets(tree.read(file))) {
+      if (isExternal(target)) continue;
+      const finding: Finding = {
+        rule: "R1",
+        file,
+        line,
+        message: `link does not resolve: ${target}`,
+      };
+      if (fenced || isIllustrative(target)) {
+        skipped.push(finding);
+        continue;
+      }
+      const resolved = normalise(`${dirname(file)}/${target}`);
+      if (resolved !== null && resolves(index, resolved)) continue;
+      violations.push(finding);
+    }
+  }
+  return { violations, skipped };
+};
+
+// ============================================================================
+// R2 — chezmoi include targets resolve
+// ============================================================================
+
+const INCLUDES: ReadonlyArray<
+  { readonly kind: "include" | "template"; readonly re: RegExp }
+> = [
+  { kind: "include", re: /\binclude\s+"([^"]+)"/g },
+  { kind: "template", re: /\bincludeTemplate\s+"([^"]+)"/g },
+];
+
+/** includeTemplate names resolve under `.chezmoitemplates`, or as source paths. */
+const includeCandidates = (
+  kind: "include" | "template",
+  sourceRoot: string,
+  target: string,
+): ReadonlyArray<string> =>
+  kind === "include"
+    ? [normalise(`${sourceRoot}/${target}`)].filter((at): at is string =>
+      at !== null
+    )
+    : [
+      normalise(`${sourceRoot}/${target}`),
+      normalise(`${sourceRoot}/.chezmoitemplates/${target}`),
+    ].filter((at): at is string => at !== null);
+
+export const checkIncludes = (tree: Tree, sourceRoot: string): Report => {
+  const index = buildIndex(tree);
+  const violations: Finding[] = [];
+  const skipped: Finding[] = [];
+
+  for (const file of tree.files) {
+    if (!file.endsWith(".tmpl")) continue;
+    const content = tree.read(file);
+    if (content === "") continue;
+    const inFence = fenceTracker();
+    content.split("\n").forEach((text, offset) => {
+      const fenced = inFence(text);
+      for (const { kind, re } of INCLUDES) {
+        for (const match of text.matchAll(re)) {
+          const target = match[1]!;
+          const finding: Finding = {
+            rule: "R2",
+            file,
+            line: offset + 1,
+            message: kind === "include"
+              ? `include does not resolve against ${sourceRoot}: ${target}`
+              : `includeTemplate does not resolve: ${target}`,
+          };
+          if (fenced || isIllustrative(target)) {
+            skipped.push(finding);
+            continue;
+          }
+          const candidates = includeCandidates(kind, sourceRoot, target);
+          if (candidates.some((candidate) => resolves(index, candidate))) {
+            continue;
+          }
+          violations.push(finding);
+        }
+      }
+    });
+  }
+  return { violations, skipped };
+};
+
+// ============================================================================
+// Evaluation
+// ============================================================================
+
+export const evaluate = (tree: Tree): Report => {
+  const sourceRoot = normalise(tree.read(ROOT_FILE).trim()) ?? "";
+  if (sourceRoot === "") {
+    return {
+      violations: [{
+        rule: "R2",
+        file: ROOT_FILE,
+        line: 1,
+        message: "missing .chezmoiroot; cannot resolve include targets",
+      }],
+      skipped: [],
+    };
+  }
+  const links = checkLinks(tree);
+  const includes = checkIncludes(tree, sourceRoot);
+  return {
+    violations: [...links.violations, ...includes.violations],
+    skipped: [...links.skipped, ...includes.skipped],
+  };
+};
+
+// ============================================================================
+// CLI
+// ============================================================================
+
+const shouldRead = (file: string): boolean =>
+  file === ROOT_FILE || file.endsWith(".md") || file.endsWith(".tmpl");
+
+const runRefs = (
+  repoRoot: string,
+): Effect.Effect<number, Error, FileSystem | Path> =>
+  Effect.gen(function* () {
+    const tree = yield* loadTree(repoRoot, shouldRead);
+    const report = evaluate(tree);
+
+    for (const finding of report.skipped) {
+      yield* Console.log(
+        `SKIP  ${finding.file}:${finding.line}  [${finding.rule}] ${finding.message}`,
+      );
+    }
+    if (report.violations.length > 0) {
+      for (const finding of report.violations) {
+        yield* Console.error(
+          `FAIL  ${finding.file}:${finding.line}  [${finding.rule}] ${finding.message}`,
+        );
+      }
+      yield* Console.error(
+        `${report.violations.length} unresolved reference(s). Run: mise run check:refs`,
+      );
+      return 1;
+    }
+
+    yield* Console.log(
+      `PASS  links and include targets checked, ${report.skipped.length} illustrative/deployed target(s) skipped`,
+    );
+    return 0;
+  });
+
+const refsCommand = Command.make(
+  "check-refs",
+  { repoRoot: repoRootFlag },
+  ({ repoRoot }) =>
+    resolveRepoRoot(repoRoot).pipe(
+      Effect.flatMap(runRefs),
+      Effect.catchTag("RepoRootError", (error) =>
+        Console.error(`error ${error.message}`).pipe(Effect.as(1))),
+      Effect.flatMap((code) =>
+        Effect.sync(() => {
+          Deno.exit(code);
+        })
+      ),
+    ),
+);
+
+if (import.meta.main) {
+  const NodeRuntime = await import(
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
+  );
+  const NodeServices = await import(
+    "npm:@effect/platform-node@4.1.7/NodeServices"
+  );
+
+  Command.run(refsCommand, {
+    version: "0.0.0",
+  }).pipe(
+    Effect.provide(NodeServices.layer),
+    NodeRuntime.runMain,
+  );
+}
+
+// ============================================================================
+// Tests — pure logic over in-memory trees. Zero permission flags:
+//   deno test support/tools/check-refs
+// import.meta.main is false under `deno test`, so the CLI never fires.
+// ============================================================================
+
+const fixture = (files: Record<string, string>): Tree => ({
+  files: Object.keys(files).sort(),
+  read: (path) => files[path] ?? "",
+});
+
+if (!import.meta.main) {
+  Deno.test("R1 accepts a relative link that resolves", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "readme.md": "see [the doc](.agents/notes.md)\n",
+      ".agents/notes.md": "# notes\n",
+    }));
+    assertEq(report.violations.length, 0, "expected no violations");
+  });
+
+  Deno.test("R1 rejects a relative link that does not resolve", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "readme.md": "intro\n\nsee [gone](.agents/gone.md)\n",
+    }));
+    assertEq(report.violations.length, 1, "expected one violation");
+    assertEq(report.violations[0]!.rule, "R1", "rule");
+    assertEq(report.violations[0]!.line, 3, "line");
+    assertEq(
+      report.violations[0]!.message,
+      "link does not resolve: .agents/gone.md",
+      "message",
+    );
+  });
+
+  Deno.test("R1 ignores external URLs, anchors, absolute and deployed paths", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "readme.md": [
+        "[web](https://example.com/x)",
+        "[anchor](#section)",
+        "[site](/absolute/path)",
+        "[deployed](~/.agents/notes.md)",
+      ].join("\n"),
+    }));
+    assertEq(report.violations.length, 0, "expected no violations");
+  });
+
+  Deno.test("R1 resolves links relative to the containing file", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      ".agents/a/doc.md": "[peer](b/doc.md)\n",
+      ".agents/a/b/doc.md": "# peer\n",
+    }));
+    assertEq(report.violations.length, 0, "expected no violations");
+  });
+
+  Deno.test("R1 reports illustrative links inside a fence instead of failing", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "readme.md": ["```markdown", "[example](references/gone.md)", "```"].join(
+        "\n",
+      ),
+    }));
+    assertEq(report.violations.length, 0, "fenced link must not fail");
+    assertEq(report.skipped.length, 1, "fenced link must be reported");
+    assertEq(report.skipped[0]!.line, 2, "line");
+  });
+
+  Deno.test("R1 reports placeholder targets instead of failing", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "readme.md": "| `[text](url)` | link |\n",
+    }));
+    assertEq(report.violations.length, 0, "placeholder must not fail");
+    assertEq(report.skipped.length, 1, "placeholder must be reported");
+  });
+
+  Deno.test("R2 accepts an include resolved against the source dir", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/private_dot_local/bin/tool.tmpl":
+        '{{ include "../../deno.json" }}\n',
+      "deno.json": "{}",
+      "chezmoi/src/.chezmoitemplates/prelude": "x",
+      "chezmoi/src/a.tmpl": '{{ includeTemplate "prelude" . }}\n',
+    }));
+    assertEq(report.violations.length, 0, "expected no violations");
+  });
+
+  Deno.test("R2 accepts includeTemplate naming a source path", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/private_dot_config/thing/config.toml.tmpl": "x",
+      "chezmoi/src/a.tmpl":
+        '{{ includeTemplate "private_dot_config/thing/config.toml.tmpl" . }}\n',
+    }));
+    assertEq(report.violations.length, 0, "expected no violations");
+  });
+
+  Deno.test("R2 rejects a missing include target", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "chezmoi/src/a.tmpl": '{{ include "private_dot_config/gone.toml" }}\n',
+    }));
+    assertEq(report.violations.length, 1, "expected one violation");
+    assertEq(report.violations[0]!.rule, "R2", "rule");
+    assertEq(report.violations[0]!.line, 1, "line");
+  });
+
+  Deno.test("a broken tree fails both rules at once", () => {
+    const report = evaluate(fixture({
+      ".chezmoiroot": "chezmoi/src\n",
+      "readme.md": "[gone](missing.md)\n",
+      "chezmoi/src/a.tmpl": '{{ include "gone.toml" }}\n',
+    }));
+    assertEq(report.violations.length, 2, "expected one violation per rule");
+    assertEq(
+      [...new Set(report.violations.map((finding) => finding.rule))]
+        .sort()
+        .join(","),
+      "R1,R2",
+      "both rules fire",
+    );
+  });
+
+  Deno.test("normalise refuses to escape the repository", () => {
+    assertEq(normalise("a/../../b"), null, "escapes");
+    assertEq(normalise("a/../b"), "b", "normalises");
+  });
+}
+
+function assertEq<T>(actual: T, expected: T, label: string): void {
+  if (actual !== expected) {
+    throw new Error(
+      `assertion failed (${label}): ${JSON.stringify(actual)} !== ${
+        JSON.stringify(expected)
+      }`,
+    );
+  }
+}

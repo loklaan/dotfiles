@@ -1,0 +1,336 @@
+#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --no-prompt --allow-read --allow-run --allow-env --allow-sys=uid
+
+// check-projects — build and test every app declared in support/projects.yaml.
+//
+// Repo-only tool (support/tools): no `df-` prefix, never deployed.
+//
+// The registry is the advertising point for the `apps/` plane (ADR 0001, C4):
+// an app that is not listed there is not built, tested or deployed by the
+// repository. Each gate line runs verbatim, in order, with the working directory
+// set to the app's path; the first failure stops that app and the tail of its
+// output is printed. Gate lines are split on whitespace, not run through a
+// shell, so no registry entry can smuggle in redirection or a pipeline.
+//
+// Effect v4 import paths verified against effect@4.1.7.
+
+import { Console, Effect, Schema, Stream } from "npm:effect@4.1.7";
+import { FileSystem } from "npm:effect@4.1.7/FileSystem";
+import { Path } from "npm:effect@4.1.7/Path";
+import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
+import { Command, Flag } from "npm:effect@4.1.7/cli";
+import { parse as parseYaml } from "jsr:@std/yaml@^1";
+import { resolveRepoRoot } from "../lib/repo.ts";
+
+const repoRootFlag = Flag.String("repo-root").pipe(
+  Flag.withDescription(
+    "dotfiles repo root (default: walked up from this module)",
+  ),
+  Flag.withDefault(""),
+);
+
+const REGISTRY = "support/projects.yaml";
+
+// ============================================================================
+// Registry schema
+// ============================================================================
+
+const Deploy = Schema.Struct({
+  target: Schema.String,
+  mode: Schema.Union([Schema.Literal("symlink"), Schema.Literal("artefact")]),
+  materialised_by: Schema.Literal("chezmoi"),
+});
+
+const Project = Schema.Struct({
+  name: Schema.String,
+  path: Schema.String,
+  runtime: Schema.String,
+  gate: Schema.Array(Schema.String),
+  deploy: Schema.optional(Deploy),
+  notes: Schema.optional(Schema.String),
+});
+type Project = typeof Project.Type;
+
+const Registry = Schema.Struct({
+  projects: Schema.Array(Project),
+});
+type Registry = typeof Registry.Type;
+
+const decodeRegistry = Schema.decodeUnknownSync(Registry);
+
+// ============================================================================
+// Pure helpers
+// ============================================================================
+
+/** Split a gate line into argv. No shell: whitespace only. */
+export const splitCommand = (line: string): ReadonlyArray<string> =>
+  line.trim().split(/\s+/).filter((part) => part !== "");
+
+/** The last `count` lines of output, for failure reports. */
+export const tail = (text: string, count = 15): ReadonlyArray<string> => {
+  const lines = text.replace(/\s+$/, "").split("\n");
+  if (lines.length === 1 && lines[0] === "") return [];
+  return lines.slice(Math.max(0, lines.length - count));
+};
+
+/** Aggregate verdict for a run: true when every app passed. */
+export const allPassed = (
+  results: ReadonlyArray<{ readonly gates: ReadonlyArray<GateResult> }>,
+): boolean =>
+  results.every((result) =>
+    result.gates.every((gate) => gate.code === 0) &&
+    result.gates.length > 0
+  );
+
+export interface GateResult {
+  readonly command: string;
+  readonly code: number;
+  readonly output: string;
+}
+
+export interface AppResult {
+  readonly name: string;
+  readonly path: string;
+  readonly gates: ReadonlyArray<GateResult>;
+}
+
+// ============================================================================
+// Execution
+// ============================================================================
+
+const readRegistry = (
+  repoRoot: string,
+): Effect.Effect<Registry, Error, FileSystem | Path> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem;
+    const path = yield* Path;
+    const text = yield* fs.readFileString(path.join(repoRoot, REGISTRY)).pipe(
+      Effect.mapError(
+        (cause) => new Error(`failed to read ${REGISTRY}: ${String(cause)}`),
+      ),
+    );
+    return yield* Effect.try({
+      try: () => decodeRegistry(parseYaml(text)),
+      catch: (cause) =>
+        new Error(`failed to parse ${REGISTRY}: ${String(cause)}`),
+    });
+  });
+
+/** Run one gate line in one directory, returning its exit code and output. */
+const runGate = (
+  directory: string,
+  line: string,
+): Effect.Effect<GateResult, never, ChildProcessSpawner.ChildProcessSpawner> =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const argv = splitCommand(line);
+    if (argv.length === 0) {
+      return { command: line, code: 127, output: "empty gate line" };
+    }
+    const [program, ...args] = argv;
+    const outcome = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(program!, args, { cwd: directory }),
+        );
+        const output = yield* Stream.mkString(Stream.decodeText(handle.all));
+        const code = yield* handle.exitCode;
+        return { code: Number(code), output };
+      }),
+    ).pipe(Effect.orElseSucceed(() => ({
+      code: 127,
+      output: `could not run ${program}`,
+    })));
+    return { command: line, code: outcome.code, output: outcome.output };
+  });
+
+const runProject = (
+  repoRoot: string,
+  project: Project,
+): Effect.Effect<
+  AppResult,
+  never,
+  FileSystem | Path | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem;
+    const path = yield* Path;
+    const directory = path.join(repoRoot, project.path);
+
+    const gates: GateResult[] = [];
+    for (const line of project.gate) {
+      const gate = yield* runGate(directory, line);
+      gates.push(gate);
+      if (gate.code !== 0) break;
+    }
+    // Report a missing app as a failure of its first gate rather than an
+    // exception, so one broken entry does not hide the others.
+    if (gates.length === 0) {
+      const exists = yield* fs.stat(directory).pipe(
+        Effect.map((info) => info.type === "Directory"),
+        Effect.orElseSucceed(() => false),
+      );
+      gates.push({
+        command: project.path,
+        code: exists ? 0 : 1,
+        output: exists ? "" : `${project.path} is not a directory`,
+      });
+    }
+    return { name: project.name, path: project.path, gates };
+  });
+
+const runProjects = (
+  repoRoot: string,
+): Effect.Effect<
+  number,
+  Error,
+  FileSystem | Path | ChildProcessSpawner.ChildProcessSpawner
+> =>
+  Effect.gen(function* () {
+    const registry = yield* readRegistry(repoRoot);
+    const results: AppResult[] = [];
+    for (const project of registry.projects) {
+      results.push(yield* runProject(repoRoot, project));
+    }
+
+    for (const result of results) {
+      const failed = result.gates.find((gate) => gate.code !== 0);
+      if (failed === undefined) {
+        yield* Console.log(
+          `PASS  ${result.name}  ${result.gates.length} gate(s) in ${result.path}`,
+        );
+        continue;
+      }
+      yield* Console.error(
+        `FAIL  ${result.name}  ${failed.command}  (exit ${failed.code})`,
+      );
+      for (const line of tail(failed.output)) {
+        yield* Console.error(`      ${line}`);
+      }
+    }
+
+    if (!allPassed(results)) {
+      const failed = results.filter((result) =>
+        result.gates.some((gate) => gate.code !== 0)
+      ).length;
+      yield* Console.error(
+        `${failed} of ${results.length} app(s) failed. Run: mise run check:projects`,
+      );
+      return 1;
+    }
+
+    const gates = results.reduce(
+      (total, result) => total + result.gates.length,
+      0,
+    );
+    yield* Console.log(`${results.length} app(s), ${gates} gate(s) passed`);
+    return 0;
+  });
+
+const projectsCommand = Command.make(
+  "check-projects",
+  { repoRoot: repoRootFlag },
+  ({ repoRoot }) =>
+    resolveRepoRoot(repoRoot).pipe(
+      Effect.flatMap(runProjects),
+      Effect.catchTag("RepoRootError", (error) =>
+        Console.error(`error ${error.message}`).pipe(Effect.as(1))),
+      Effect.flatMap((code) =>
+        Effect.sync(() => {
+          Deno.exit(code);
+        })
+      ),
+    ),
+);
+
+// ============================================================================
+// Entry point
+// ============================================================================
+
+if (import.meta.main) {
+  const NodeRuntime = await import(
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
+  );
+  const NodeServices = await import(
+    "npm:@effect/platform-node@4.1.7/NodeServices"
+  );
+
+  Command.run(projectsCommand, {
+    version: "0.0.0",
+  }).pipe(
+    Effect.provide(NodeServices.layer),
+    NodeRuntime.runMain,
+  );
+}
+
+// ============================================================================
+// Tests — pure logic only. Zero permission flags:
+//   deno test support/tools/check-projects
+// import.meta.main is false under `deno test`, so the CLI never fires.
+// ============================================================================
+
+if (!import.meta.main) {
+  Deno.test("splitCommand splits a gate line into argv", () => {
+    assertEq(
+      splitCommand("bun run typecheck").join(","),
+      "bun,run,typecheck",
+      "argv",
+    );
+  });
+
+  Deno.test("splitCommand tolerates extra whitespace and empty lines", () => {
+    assertEq(
+      splitCommand("  bun   test  test ").join(","),
+      "bun,test,test",
+      "argv",
+    );
+    assertEq(splitCommand("   ").length, 0, "empty");
+  });
+
+  Deno.test("tail returns the last lines of output", () => {
+    const text = ["a", "b", "c", "d"].join("\n");
+    assertEq(tail(text, 2).join(","), "c,d", "tail");
+    assertEq(tail(text, 99).join(","), "a,b,c,d", "shorter than limit");
+    assertEq(tail("", 2).length, 0, "empty output");
+  });
+
+  Deno.test("allPassed rejects a failing gate and an app with no gates", () => {
+    assertEq(
+      allPassed([{ gates: [{ command: "x", code: 0, output: "" }] }]),
+      true,
+      "pass",
+    );
+    assertEq(
+      allPassed([{ gates: [{ command: "x", code: 1, output: "" }] }]),
+      false,
+      "fail",
+    );
+    assertEq(allPassed([{ gates: [] }]), false, "no gates");
+  });
+
+  Deno.test("Registry schema decodes the shipped manifest shape", () => {
+    const registry = decodeRegistry({
+      projects: [{
+        name: "web-tools",
+        path: "apps/web-tools",
+        runtime: "bun",
+        gate: ["bun install --frozen-lockfile"],
+        deploy: {
+          target: "~/.local/share/dotfiles/web-tools",
+          mode: "symlink",
+          materialised_by: "chezmoi",
+        },
+      }],
+    });
+    assertEq(registry.projects.length, 1, "projects");
+  });
+}
+
+function assertEq<T>(actual: T, expected: T, label: string): void {
+  if (actual !== expected) {
+    throw new Error(
+      `assertion failed (${label}): ${JSON.stringify(actual)} !== ${
+        JSON.stringify(expected)
+      }`,
+    );
+  }
+}

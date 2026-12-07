@@ -102,7 +102,7 @@ main
   explicitly after it.
 - chezmoi passes no arguments: no `#/` usage block, `usage()`,
   `bl_parse_help` or `parse_args`; call `main` without `"$@"`.
-- The shebang must stay on line 1 of the rendered output (`df-lint-runtimes`
+- The shebang must stay on line 1 of the rendered output (`check-runtimes`
   reads it).
 - `run_onchange_` scripts record success whenever they exit 0. A missing
   prerequisite must render the script empty (`lookPath`/`stat` gate, retried
