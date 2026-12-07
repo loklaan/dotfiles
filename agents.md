@@ -55,8 +55,9 @@ survive changes to the tools.
 
 `apps/web-tools/` is a self-contained Bun/Effect project with its own
 [`AGENTS.md`](apps/web-tools/AGENTS.md). It overrides this file for anything
-inside that tree. It deploys as a symlink from
-`~/.local/share/dotfiles/web-tools`, never as copied source.
+inside that tree. It deploys as a built artefact into
+`~/.local/share/dotfiles/web-tools` (script 074 stages `dist/entry.js` and
+renames it into place), never as copied or linked source.
 
 ## Verify
 

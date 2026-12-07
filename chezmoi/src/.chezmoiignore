@@ -18,5 +18,5 @@ Library/**
 .config/dotfiles/mcpproxy-serve.env
 {{ end }}
 {{- /* web-tools (OpenCode web fetch) is an app: it lives in the repository's
-       apps/ plane and deploys as a symlink (symlink_web-tools), so there is no
+       apps/ plane and deploys as an artefact built by script 074, so there is no
        source tree here to carve test/, dist/ or node_modules/ out of. */}}

@@ -145,6 +145,9 @@ phase can be reverted independently.
    introduce `support/tools/`, `support/lib/`, `support/tests/`,
    `support/projects.yaml`, and the `check` umbrella; rename repo-only `df-`
    tools (**done**).
+4. **Materialisation (phase 2c).** Replace the symlink deploy with an atomically
+   staged artefact, with script 074 as the declared materialisation point.
+   **Done.**
 
 **Rollback:** revert the phase's commit. Phase 1 is a pure move plus
 `.chezmoiroot` and include-depth edits, so reverting restores the previous source
@@ -157,9 +160,9 @@ root-relative target name, which the move preserves.
 machine is a **one-off mechanism, not a pattern**, and this section exists so
 nobody reads it as the sanctioned template for app number two.
 
-### Mechanism (interim) — a symlink into the checkout
+### Mechanism (historical) — the symlink into the checkout
 
-The app builds **in place** in the checkout:
+Until phase 2c the app built **in place** in the checkout:
 
 ```bash
 cd apps/web-tools
@@ -167,28 +170,34 @@ bun install --frozen-lockfile
 bun run build          # bundles src/host/entry.ts to dist/entry.js
 ```
 
-Today `chezmoi/src/private_dot_local/share/dotfiles/symlink_web-tools.tmpl`
-materialises `~/.local/share/dotfiles/web-tools` as a **symlink** to the
-checkout, and `run_onchange_after_install-074-web-tools.sh.tmpl` builds through
-it. The symlink target is derived from the source dir, so it works from any
-clone or worktree.
+The `symlink_web-tools.tmpl` template under
+`chezmoi/src/private_dot_local/share/dotfiles/` used to materialise
+`~/.local/share/dotfiles/web-tools` as a **symlink** to the checkout, and
+`run_onchange_after_install-074-web-tools.sh.tmpl` built through it. The symlink
+target was derived from the source dir, so it worked from any clone or worktree.
+Phase 2c removed the template.
 
-That deploy is **interim, and a known violation of I2 and I6.** The materialised
-target must be a built artefact, not a pointer into a working tree. A pointer
-makes the deployed path whatever the checkout happens to hold — a dirty tree, an
+That deploy was **a known violation of I2 and I6.** The materialised target must
+be a built artefact, not a pointer into a working tree. A pointer made the
+deployed path whatever the checkout happened to hold — a dirty tree, an
 uncommitted experiment, a missing `dist/`, or another worktree's state — with no
 boundary between "edited in the repo" and "running".
 
 ### Decision (phase 2c) — materialise the bundle
 
-Replace the symlink with a built artefact. Script 074 materialises
-`dist/entry.js` into `~/.local/share/dotfiles/web-tools` and swaps it in
-**atomically**: stage the new file beside the target, then rename it over the
-old one, so a failed build or copy leaves the previous artefact in place and no
-half-deployed target ever exists (I4).
+The app deploys as a built artefact. Script 074 builds `apps/web-tools` in place,
+stages `dist/entry.js` beside the target, then renames the staged directory into
+`~/.local/share/dotfiles/web-tools`, so a failed build or copy leaves the
+previous artefact in place and no half-deployed target ever exists (I4). The
+previous target is renamed aside first and restored if the final rename fails; a
+target that is still a symlink is renamed aside rather than written through.
+
+The deployed tree is the **minimum runtime set**: `dist/entry.js` alone. The
+bundle imports nothing but node builtins, so it needs no `node_modules`, no
+siblings and no repo on disk.
 
 **Script 074 is the declared materialisation point** (I2). The symlink template
-is removed, and `support/projects.yaml` names the artefact and its deploy script
+is gone, and `support/projects.yaml` names the artefact and its deploy script
 rather than a symlink.
 
 Build output is never committed: `apps/web-tools/.gitignore` excludes `dist/`
@@ -211,9 +220,10 @@ and `node_modules/`, and only `src/`, `test/`, `package.json`, `bun.lock` and
 
 ### Known debt, stated plainly
 
-- **The symlink is a live violation until phase 2c lands.** A dirty checkout, an
-  uncommitted experiment, or a missing `dist/` is visible to the thing that loads
-  it, because the target is the working tree itself.
+- **The symlink was a live violation until phase 2c landed.** While it existed, a
+  dirty checkout, an uncommitted experiment, or a missing `dist/` was visible to
+  the thing that loads it, because the target was the working tree itself. The
+  deployed target is now a built artefact, so the runtime no longer sees the tree.
 - **Even as an artefact, the bundle comes from whatever the checkout holds.** The
   build reads the working tree, so a dirty checkout deploys an artefact with no
   provenance: the runtime stops seeing the tree, but the build still does (I6,

@@ -256,14 +256,14 @@ If the file is missing or invalid, the free tiers still work. The Exa tier then 
 ## Build and test
 
 ```sh
-cd ~/.local/share/dotfiles/web-tools   # or this directory in the repo
+cd apps/web-tools        # the checkout; the deployed copy is an artefact, not a working tree
 bun install --frozen-lockfile
 bun run build      # writes dist/entry.js
 bun test test      # core, host, key, summariser
 bun run typecheck
 ```
 
-`chezmoi apply` runs `run_onchange_after_install-074-web-tools` when OpenCode is installed. The script runs the install and the build again only when the source changes. It never fails the apply.
+`chezmoi apply` runs `run_onchange_after_install-074-web-tools` when OpenCode is installed. The script runs the install and the build again only when the source changes, then stages `dist/entry.js` beside `~/.local/share/dotfiles/web-tools` and renames it into place, so the deployed directory holds only the bundle. It never fails the apply, and a failed build leaves the previous bundle in place.
 
 ## Runtime lifetime
 

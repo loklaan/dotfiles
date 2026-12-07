@@ -157,8 +157,8 @@ chezmoi/src/                     # Projection: everything chezmoi renders into $
 │   │   └── plugins/            # Vendored plugin configs (starship, ghostty, clipboard)
 │   └── ...                     # Other tool configs
 └── private_dot_local/bin/      # Custom utilities
-apps/                            # Built/tested programs, deployed as symlinks
-└── web-tools/                  # OpenCode web-fetch capability (linked, never copied)
+apps/                            # Built/tested programs, deployed as artefacts
+└── web-tools/                  # OpenCode web-fetch capability (built, then copied)
 support/                         # Repo-only: diagrams and docs
 .agents/                         # Repo-only: agent rules, skills and references
 ```
