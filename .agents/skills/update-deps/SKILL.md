@@ -40,7 +40,7 @@ review a CI PR.
 
 ### 1. Chezmoi externals — commit-pinned archives
 
-**Files:** `home/.chezmoiexternals/zsh.toml.tmpl`, `home/.chezmoiexternals/tmux.toml.tmpl`, `home/.chezmoiexternals/micro.toml.tmpl`
+**Files:** `chezmoi/src/.chezmoiexternals/zsh.toml.tmpl`, `chezmoi/src/.chezmoiexternals/tmux.toml.tmpl`, `chezmoi/src/.chezmoiexternals/micro.toml.tmpl`
 
 These pin GitHub repos to a full 40-character commit SHA in the archive URL.
 A `# renovate:` comment above each URL names the repo and the branch it
@@ -64,7 +64,7 @@ url = "https://github.com/{owner}/{repo}/archive/{sha}.tar.gz"
 
 ### 2. Chezmoi externals — tag-pinned releases
 
-**Files:** `home/.chezmoiexternals/fonts.toml.tmpl`
+**Files:** `chezmoi/src/.chezmoiexternals/fonts.toml.tmpl`
 
 These pin to a release tag in the URL, under a
 `# renovate: datasource=github-releases depName={owner}/{repo}` comment:
@@ -85,8 +85,8 @@ url = "https://github.com/{owner}/{repo}/releases/download/{tag}/..."
 
 ### 3. Mise tools
 
-**Files:** `home/private_dot_config/mise/config.toml` (requests) and
-`home/private_dot_config/mise/mise.lock` (resolved versions, URLs and
+**Files:** `chezmoi/src/private_dot_config/mise/config.toml` (requests) and
+`chezmoi/src/private_dot_config/mise/mise.lock` (resolved versions, URLs and
 checksums for `macos-x64`, `macos-arm64` and `linux-x64`)
 
 Three tools have no `macos-x64` upstream artifact and are gated with
@@ -104,7 +104,7 @@ Run every mise command below against the repo copy, not the live
 `~/.config/mise`, from a directory outside any project:
 
 ```
-export MISE_GLOBAL_CONFIG_FILE="$PWD/home/private_dot_config/mise/config.toml"
+export MISE_GLOBAL_CONFIG_FILE="$PWD/chezmoi/src/private_dot_config/mise/config.toml"
 cd "$(mktemp -d)"
 ```
 
@@ -117,9 +117,9 @@ cd "$(mktemp -d)"
 
 ### 4. Homebrew formulae and casks
 
-**File:** `home/.chezmoidata/packages.yaml` (`packages.darwin.brews`,
+**File:** `chezmoi/src/.chezmoidata/packages.yaml` (`packages.darwin.brews`,
 `.casks`, `.taps`), consumed by
-`home/private_dot_local/bin/executable_install-my-packages.tmpl`
+`chezmoi/src/private_dot_local/bin/executable_install-my-packages.tmpl`
 
 Brew is unlocked by design. `chezmoi apply` runs `brew bundle --no-upgrade`,
 so it installs only what is missing; `mise run update` (`df-task-update`)
@@ -150,7 +150,7 @@ packages and confirming the list is still sensible.
 
 ### 5. Linux packages
 
-**File:** `home/.chezmoidata/packages.yaml` (`packages.linux.common`, plus
+**File:** `chezmoi/src/.chezmoidata/packages.yaml` (`packages.linux.common`, plus
 the per-distro `apt`, `apk` and `yum` lists). These are not version-pinned.
 
 **Procedure:**
@@ -162,7 +162,7 @@ the per-distro `apt`, `apk` and `yum` lists). These are not version-pinned.
 
 ### 6. Private skills repo
 
-**File:** `home/.chezmoiexternals/claude-skills.toml.tmpl`
+**File:** `chezmoi/src/.chezmoiexternals/claude-skills.toml.tmpl`
 
 This is a `git-repo` external with `refreshPeriod = "168h"`.
 
@@ -178,9 +178,9 @@ This is a `git-repo` external with `refreshPeriod = "168h"`.
 
 ### 8. opencode model pins
 
-**Files:** `home/.chezmoidata/profiles.json` (default `model`, `small_model`,
+**Files:** `chezmoi/src/.chezmoidata/profiles.json` (default `model`, `small_model`,
 `provider_block`, and the `oh_my_opencode_slim` preset models) and the local
-plugin pins in `home/private_dot_config/opencode/modify_private_opencode.json` /
+plugin pins in `chezmoi/src/private_dot_config/opencode/modify_private_opencode.json` /
 `modify_cli.json`. The templates only project these values.
 
 Model IDs are provider-prefixed strings (e.g. `{provider}/{model}`) that

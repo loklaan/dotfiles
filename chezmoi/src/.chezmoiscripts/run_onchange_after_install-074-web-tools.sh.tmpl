@@ -5,15 +5,16 @@
        installed. A host without the bundle would load nothing.
 
        Rebuild gate: a content hash over the build inputs (src/**, package.json,
-       bun.lock, tsconfig.json). The hash is embedded in this script, so a change to
-       any input re-renders the script and chezmoi re-runs it. The test/ tree is
-       deliberately excluded: tests do not change the bundle, and a test edit must not
-       trigger a rebuild. `glob` + `include` lists the tree, which is the house
-       pattern (coding-patterns.md, "Content-Hash Embedding"). */ -}}
+       bun.lock, tsconfig.json) and the source location. The hash is embedded in
+       this script, so a change to any input re-renders the script and chezmoi
+       re-runs it; moving the app (as apps/web-tools did) therefore rebuilds once.
+       The test/ tree is deliberately excluded: tests do not change the bundle, and
+       a test edit must not trigger a rebuild. `glob` + `include` lists the tree,
+       which is the house pattern (coding-patterns.md, "Content-Hash Embedding"). */ -}}
 {{- $hostInstalled := lookPath "opencode" -}}
 {{- if $hostInstalled -}}
 {{- $root := joinPath .chezmoi.homeDir ".local/share/dotfiles/web-tools" -}}
-{{- $source := "private_dot_local/share/dotfiles/web-tools" -}}
+{{- $source := "../../apps/web-tools" -}}
 {{- $srcDir := joinPath .chezmoi.sourceDir $source -}}
 {{- $prefix := printf "%s/" .chezmoi.sourceDir -}}
 {{- $want := "" -}}
@@ -22,7 +23,7 @@
 {{-     $want = printf "%s%s" $want (include (trimPrefix $prefix .) | sha256sum) -}}
 {{-   end -}}
 {{- end -}}
-{{- $want = printf "%s%s%s%s" $want (include (joinPath $source "package.json")) (include (joinPath $source "bun.lock")) (include (joinPath $source "tsconfig.json")) | sha256sum -}}
+{{- $want = printf "%s%s%s%s%s" $source $want (include (joinPath $source "package.json")) (include (joinPath $source "bun.lock")) (include (joinPath $source "tsconfig.json")) | sha256sum -}}
 #!/usr/bin/env bash
 {{ includeTemplate "script-prelude" "web-tools" }}
 # Installs the web-tools dependencies with `bun install --frozen-lockfile`, then

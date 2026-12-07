@@ -16,7 +16,7 @@ the decisions that a future change must not undo by accident.
 | Database | `~/.local/share/opencode/opencode.db` (default path) |
 | Service | `opencode serve --service`, pitchfork `df-opencode-serve`; loopback behind nginx by default, or a direct bind when `[data.opencode.serve].port` is set |
 | Web/pair | `df-opencode-pair` (`opencode pair --url <public>`) |
-| Config template | `home/private_dot_config/opencode/modify_private_opencode.json` |
+| Config template | `chezmoi/src/private_dot_config/opencode/modify_private_opencode.json` |
 
 There is no wrapper and no `OPENCODE_CONFIG_DIR` / `OPENCODE_DB` override. Do not
 reintroduce one without a reason that survives the reasons they were removed:

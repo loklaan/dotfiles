@@ -2,7 +2,7 @@
 
 // df-lint-runtimes — enforce the runtime-tier manifest contract.
 //
-// Reads home/.chezmoidata/runtime-tiers.yaml from the chezmoi source repo and
+// Reads chezmoi/src/.chezmoidata/runtime-tiers.yaml from the chezmoi source repo and
 // compares it with runnable source files on disk. The manifest is the source of
 // truth for bootstrap/runtime tiering and shebang-derived language labels.
 // Effect v4 import paths verified against effect@4.1.7.
@@ -57,7 +57,7 @@ const decodeManifest = Schema.decodeUnknownSync(Manifest);
 // Domain logic
 // ============================================================================
 
-const MANIFEST_PATH = "home/.chezmoidata/runtime-tiers.yaml";
+const MANIFEST_PATH = "chezmoi/src/.chezmoidata/runtime-tiers.yaml";
 
 type Violation = Data.TaggedEnum<{
   Unaccounted: { readonly path: string };
@@ -219,12 +219,12 @@ const actualRunnables = (
   Effect.gen(function* () {
     const bin = yield* listMatchingFiles(
       repoRoot,
-      "home/private_dot_local/bin",
+      "chezmoi/src/private_dot_local/bin",
       (name) => name.startsWith("executable_"),
     );
     const scripts = yield* listMatchingFiles(
       repoRoot,
-      "home/.chezmoiscripts",
+      "chezmoi/src/.chezmoiscripts",
       (name) => name.startsWith("run_"),
     );
     return [...bin, ...scripts, "install.sh"].sort();
@@ -381,7 +381,7 @@ if (import.meta.main) {
 
 // ============================================================================
 // Tests — pure logic only. Must pass OFFLINE with ZERO permission flags:
-//   deno test home/private_dot_local/bin/executable_df-lint-runtimes
+//   deno test chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes
 // import.meta.main is false under `deno test`, so the CLI never fires.
 // ============================================================================
 
@@ -405,7 +405,7 @@ const assert = (cond: boolean, msg: string) =>
   cond ? Effect.void : Effect.fail(new Error(msg));
 
 const fixtureEntry = (fields: Partial<Runnable> = {}): Runnable => ({
-  path: "home/private_dot_local/bin/executable_fixture",
+  path: "chezmoi/src/private_dot_local/bin/executable_fixture",
   tier: "runtime",
   lang: "deno",
   ...fields,
@@ -470,7 +470,7 @@ if (!import.meta.main) {
 
   Deno.test("checkCoverage reports actual path missing from manifest", () => {
     const violations = checkCoverage(
-      ["home/private_dot_local/bin/executable_missing"],
+      ["chezmoi/src/private_dot_local/bin/executable_missing"],
       new Set(["install.sh"]),
     );
     assertEq(violations.length, 1);

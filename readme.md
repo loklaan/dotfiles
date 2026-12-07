@@ -147,7 +147,7 @@ you must extract and delete yourself.
 ## Structure
 
 ```
-home/
+chezmoi/src/                     # Projection: everything chezmoi renders into $HOME
 ├── .chezmoiexternals/          # External deps (plugins, fonts) via archives
 ├── .chezmoiscripts/            # Pre & post-install automation scripts
 ├── dev/                        # Code projects
@@ -157,6 +157,10 @@ home/
 │   │   └── plugins/            # Vendored plugin configs (starship, ghostty, clipboard)
 │   └── ...                     # Other tool configs
 └── private_dot_local/bin/      # Custom utilities
+apps/                            # Built/tested programs, deployed as symlinks
+└── web-tools/                  # OpenCode web-fetch capability (linked, never copied)
+support/                         # Repo-only: diagrams and docs
+.agents/                         # Repo-only: agent rules, skills and references
 ```
 
 ## Code Agent Adoption

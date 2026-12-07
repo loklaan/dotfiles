@@ -36,12 +36,12 @@ echo "opencode:slim: wrote $f (preset \"$SLIM_PRESET\")" >&2
 # step (and no PyYAML dependency).
 [tasks."lint:runtimes"]
 description = "Check every runnable is in the runtime-tier manifest with matching lang"
-run = "deno run -q --no-prompt --allow-read --allow-env --allow-run home/private_dot_local/bin/executable_df-lint-runtimes"
+run = "deno run -q --no-prompt --allow-read --allow-env --allow-run chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes"
 
 [tasks."lint:list-deno"]
 description = "Print the manifest's deno runnables (space-separated)"
 hide = true
-run = "deno run -q --no-prompt --allow-read --allow-env --allow-run home/private_dot_local/bin/executable_df-lint-runtimes list-deno"
+run = "deno run -q --no-prompt --allow-read --allow-env --allow-run chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes list-deno"
 
 # `deno fmt`/`deno lint` SILENTLY SKIP .tmpl files, so the templated deno tools
 # were never checked by the task below. This renders them through chezmoi into a
@@ -60,7 +60,7 @@ set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/lib"
-cp home/private_dot_local/lib/*.ts "$tmp/lib/"
+cp chezmoi/src/private_dot_local/lib/*.ts "$tmp/lib/"
 cp deno.json deno.lock "$tmp/"
 for src in $(mise run lint:list-deno); do
   case "$src" in

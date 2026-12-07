@@ -1746,8 +1746,8 @@ if (import.meta.main) {
 }
 
 // === Tests =================================================================
-// deno test --config deno.json home/private_dot_local/bin/executable_df-effect-v4-reference
-// deno test --config deno.json --allow-read --allow-write --allow-env --allow-sys=uid --allow-run=deno,/usr/bin/tar,/bin/kill,/bin/ln,/bin/rmdir --allow-net=codeload.github.com home/private_dot_local/bin/executable_df-effect-v4-reference
+// deno test --config deno.json chezmoi/src/private_dot_local/bin/executable_df-effect-v4-reference
+// deno test --config deno.json --allow-read --allow-write --allow-env --allow-sys=uid --allow-run=deno,/usr/bin/tar,/bin/kill,/bin/ln,/bin/rmdir --allow-net=codeload.github.com chezmoi/src/private_dot_local/bin/executable_df-effect-v4-reference
 
 import { strict as assert } from "node:assert";
 

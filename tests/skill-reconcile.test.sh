@@ -10,7 +10,7 @@ IFS=$'\n\t'
 # against another revision of the script.
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-TEMPLATE="${SKILL_RECONCILE_SCRIPT:-${ROOT}/home/.chezmoiscripts/run_after_install-060-skills.sh.tmpl}"
+TEMPLATE="${SKILL_RECONCILE_SCRIPT:-${ROOT}/chezmoi/src/.chezmoiscripts/run_after_install-060-skills.sh.tmpl}"
 
 fail() {
   printf 'FAIL: %s\n' "$1" >&2
@@ -27,7 +27,7 @@ trap cleanup EXIT
 
 home="${test_root}/home"
 mkdir -p "${home}/.local/lib" "${home}/.config/dotfiles" "${test_root}/bin"
-cp "${ROOT}/home/private_dot_local/lib/bash-logging.sh" "${home}/.local/lib/bash-logging.sh"
+cp "${ROOT}/chezmoi/src/private_dot_local/lib/bash-logging.sh" "${home}/.local/lib/bash-logging.sh"
 
 # The lifecycle script is a template (it includes the shared prelude).
 SCRIPT="${test_root}/skills.sh"

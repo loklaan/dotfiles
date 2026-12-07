@@ -59,7 +59,7 @@
 
 {{- $body := printf "%s\n%s\n\n%s"
       "# This section is managed by chezmoi. Do not edit manually."
-      "# MCPProxy lanes (see home/.chezmoidata/mcpproxy.yaml); everything else is preserved."
+      "# MCPProxy lanes (see chezmoi/src/.chezmoidata/mcpproxy.yaml); everything else is preserved."
       (includeTemplate "mcp-client-tmpl" (dict "data" . "client" "codex") | trim) -}}
 {{- includeTemplate "marked-section-tmpl" (dict
       "existing" $existing

@@ -1,7 +1,7 @@
 #!/usr/bin/env zsh
 #
 # Guards the precmd hook in
-# home/private_dot_config/private_zsh/init/terminal-restore.zsh: which command
+# chezmoi/src/private_dot_config/private_zsh/init/terminal-restore.zsh: which command
 # lines trigger a restore, and what the restore does to a real terminal.
 #
 #   zsh tests/terminal-restore.test.zsh
@@ -11,7 +11,7 @@
 emulate -R zsh
 
 ROOT=${0:A:h:h}
-HOOK=${TERM_RESTORE_HOOK:-$ROOT/home/private_dot_config/private_zsh/init/terminal-restore.zsh}
+HOOK=${TERM_RESTORE_HOOK:-$ROOT/chezmoi/src/private_dot_config/private_zsh/init/terminal-restore.zsh}
 integer failures=0
 
 fail() {

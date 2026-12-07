@@ -1,7 +1,7 @@
 // df-log — the dotfiles log format, shared by the Deno/TS tools.
 //
 // WHY this exists: the format is defined by ~/.local/lib/bash-logging.sh
-// (chezmoi: home/private_dot_local/lib/bash-logging.sh), which the ~30 bash
+// (chezmoi: chezmoi/src/private_dot_local/lib/bash-logging.sh), which the ~30 bash
 // scripts in a `chezmoi apply` use. Without a shared module every TS tool that
 // prints into the same apply output re-derives the ANSI/prefix handling, so
 // changing a prefix — or dropping colour when stdout is not a TTY — means

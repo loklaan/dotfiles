@@ -38,10 +38,10 @@ Keep seeding **before targets** to avoid requiring two applies. Applies never ro
 - Real keys never enter argv: Claude passes a file path; others read config.
   Proxy/header/Codex files have `private_` attributes. OpenCode relies on its
   private `.config` ancestor, **not** an explicit 0600 file attribute.
-- `home/.chezmoitemplates/mcp-client-tmpl` owns every client projection from the
-  same lane, including auth. `home/private_dot_config/opencode/modify_private_opencode.json`
+- `chezmoi/src/.chezmoitemplates/mcp-client-tmpl` owns every client projection from the
+  same lane, including auth. `chezmoi/src/private_dot_config/opencode/modify_private_opencode.json`
   consumes it directly, so V1/V2 headers cannot drift.
-- `home/dot_codex/modify_private_config.toml` is a private marked-section
+- `chezmoi/src/dot_codex/modify_private_config.toml` is a private marked-section
   modifier: it keeps Codex-owned settings outside the managed block while the
   block carries `http_headers.Authorization`. It creates config, not the Codex
   executable.
@@ -221,6 +221,6 @@ key.
 
 [Secrets Architecture](../rules/secrets-architecture.md) owns logging/xtrace and
 private atomic-write invariants. OpenCode's auth modifier is
-`home/private_dot_local/share/opencode/modify_private_auth.json`; it updates both
+`chezmoi/src/private_dot_local/share/opencode/modify_private_auth.json`; it updates both
 account-key entries while preserving unrelated providers and existing
 credentials when BWS returns empty.

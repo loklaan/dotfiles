@@ -5,28 +5,28 @@
 Chezmoi maps source paths in this repo to target paths under `~/` using [source state attributes](https://www.chezmoi.io/reference/source-state-attributes/) as filename prefixes.
 
 **Key rules:**
-- `~/.` (dotfiles) → `home/dot_`
-- `~/` (regular files) → `home/`
+- `~/.` (dotfiles) → `chezmoi/src/dot_`
+- `~/` (regular files) → `chezmoi/src/`
 - Private directories/files → prefix with `private_`
 - Executable files → prefix with `executable_`
 - Templates → suffix with `.tmpl`
 
 | Target path | Source path |
 |---|---|
-| `~/.local/lib/` | `home/private_dot_local/lib/` |
-| `~/.local/share/dotfiles/skills/<id>/` | `home/private_dot_local/share/dotfiles/skills/<id>/` |
-| `~/.config/zsh/` | `home/private_dot_config/private_zsh/` |
-| `~/.bashrc` | `home/dot_bashrc` |
-| `~/.ssh/config` | `home/private_dot_ssh/config` |
-| `~/bin/script` | `home/bin/executable_script` |
+| `~/.local/lib/` | `chezmoi/src/private_dot_local/lib/` |
+| `~/.local/share/dotfiles/skills/<id>/` | `chezmoi/src/private_dot_local/share/dotfiles/skills/<id>/` |
+| `~/.config/zsh/` | `chezmoi/src/private_dot_config/private_zsh/` |
+| `~/.bashrc` | `chezmoi/src/dot_bashrc` |
+| `~/.ssh/config` | `chezmoi/src/private_dot_ssh/config` |
+| `~/bin/script` | `chezmoi/src/bin/executable_script` |
 
 | Task | Create/edit in source |
 |---|---|
-| Add to `~/.local/lib/` | `home/private_dot_local/lib/` |
-| Create `~/.config/git/config` | `home/private_dot_config/git/config` |
-| Add script to `~/.local/bin/` | `home/private_dot_local/bin/executable_scriptname` |
-| Update `~/.zshrc` | `home/.chezmoitemplates/zshrc-body` (wrapped by `home/modify_private_dot_zshrc`) |
-| Create templated `~/.npmrc` | `home/private_dot_npmrc.tmpl` |
+| Add to `~/.local/lib/` | `chezmoi/src/private_dot_local/lib/` |
+| Create `~/.config/git/config` | `chezmoi/src/private_dot_config/git/config` |
+| Add script to `~/.local/bin/` | `chezmoi/src/private_dot_local/bin/executable_scriptname` |
+| Update `~/.zshrc` | `chezmoi/src/.chezmoitemplates/zshrc-body` (wrapped by `chezmoi/src/modify_private_dot_zshrc`) |
+| Create templated `~/.npmrc` | `chezmoi/src/private_dot_npmrc.tmpl` |
 
 To find the source path for any target: `chezmoi source-path <target-path>`
 
@@ -36,7 +36,7 @@ Use one shared directory per XDG root, with one config file per tool:
 
 | Purpose | Target convention | Ownership |
 |---|---|---|
-| Config | `~/.config/dotfiles/<tool>.json` | Render from committed `home/.chezmoidata/<tool>.yaml` through `home/private_dot_config/private_dotfiles/private_<tool>.json.tmpl`, so shared defaults stay visible in git history; private values go in machine-local chezmoi config |
+| Config | `~/.config/dotfiles/<tool>.json` | Render from committed `chezmoi/src/.chezmoidata/<tool>.yaml` through `chezmoi/src/private_dot_config/private_dotfiles/private_<tool>.json.tmpl`, so shared defaults stay visible in git history; private values go in machine-local chezmoi config |
 | State | `~/.local/state/dotfiles/<tool>/` | Tool-owned receipts, locks and staging; honour `XDG_STATE_HOME` when set |
 | Durable data | `~/.local/share/dotfiles/<tool>/` | Repository-owned data, separate from operational state |
 
@@ -55,7 +55,7 @@ deliberately. Runtime CLI overrides take precedence over the rendered file.
 dictations to an append-only archive. Hex is the only source adapter today.
 Run `df-dictation-archive --help` for commands and flags.
 
-- **Config:** `home/.chezmoidata/dictation-archive.yaml` holds defaults only.
+- **Config:** `chezmoi/src/.chezmoidata/dictation-archive.yaml` holds defaults only.
   The real destination and age recipients live in the machine-local chezmoi
   config (`chezmoi edit-config`, `[data.dictationArchive.*]`), never in git.
 - **State:** `${XDG_STATE_HOME:-~/.local/state}/dotfiles/dictation-archive/`
@@ -93,7 +93,7 @@ Defined in `.chezmoi.toml.tmpl` under `[data]`:
 
 One dataset feeds every MCP client:
 
-1. **Catalogue.** `home/.chezmoidata/mcpproxy.yaml` holds `mcpServers`, the
+1. **Catalogue.** `chezmoi/src/.chezmoidata/mcpproxy.yaml` holds `mcpServers`, the
    shared server list, plus `mcpPluginBuiltins`. Each
    entry has `when` conditions (`machineProfile`, `os`, `requiresSecret`) and
    a `trust` setting. Secrets appear only as BWS id key names (`envSecrets`,
@@ -145,22 +145,22 @@ Never ship a bare `{{ .newKey }}` for a newly-added key as a follow-up "seed it 
 
 ## Key Files
 
-- `.chezmoiroot` — declares `home/` as the source root
+- `.chezmoiroot` — declares `chezmoi/src/` as the source root
 - `.chezmoi.toml.tmpl` — main config: data variables, prompts, session logging hooks
 - `install.sh` — standalone installer (downloads chezmoi and applies dotfiles)
 - `install.test.sh` — E2E Docker test for clean-environment validation
-- `home/` — all managed files and directories
-- `home/private_dot_local/lib/bash-logging.sh` — shared logging library for all bash scripts
-- `home/private_dot_local/bin/executable_df-skills` — single-file Deno coordinator for skill planning, observation, reconciliation, packaging, and catalogue export (`df-skills export --out <dir>`); Claude pack ZIPs and the catalogue share one verified skill-file reader (`exportedFiles`)
+- `chezmoi/src/` — all managed files and directories
+- `chezmoi/src/private_dot_local/lib/bash-logging.sh` — shared logging library for all bash scripts
+- `chezmoi/src/private_dot_local/bin/executable_df-skills` — single-file Deno coordinator for skill planning, observation, reconciliation, packaging, and catalogue export (`df-skills export --out <dir>`); Claude pack ZIPs and the catalogue share one verified skill-file reader (`exportedFiles`)
 - `.agents/catalogue/` — repo-level publication facts that chezmoi never applies: `setups/*.md` (curated setup entries, checked against the rendered OpenCode plugin list), `providers.yaml` (label, upstream and permission basis per provider), and `notices/<provider>/` (licence texts that travel with that provider's items)
-- `home/private_dot_local/share/dotfiles/web-tools/` — the web-fetch capability for OpenCode: a Bun/Effect v4 source tree (`src/host/entry.ts` is the single host entry; `src/core`, `src/key`, `src/summariser` are the engine). Deployed to `~/.local/share/dotfiles/web-tools/` with `test/`, `dist/` and `node_modules/` ignored. `run_onchange_after_install-074-web-tools.sh.tmpl` builds `dist/entry.js`; `symlink_webtools.js.tmpl` under `private_dot_config/opencode/plugins/` loads it. Runtime config renders to `~/.config/dotfiles/web-tools.json` from `home/.chezmoidata/webtools.yaml`. See the tree's `AGENTS.md`
-- `home/private_dot_local/share/dotfiles/skills/` — repository/Git/archive skill store acquired or materialized by chezmoi; `df-skills` owns only receipt-recorded derived archive trees and individual links in the mixed `~/.agents/skills/` registry
-- `home/.chezmoitemplates/zshrc-body` — zsh entry point; `home/modify_private_dot_zshrc` renders it as a marked section so installer-appended lines survive and apply never prompts (same for `zprofile-body`)
-- `home/private_dot_config/private_zsh/init/*.zsh.tmpl` — zsh init modules
+- `apps/web-tools/` — the web-fetch capability for OpenCode: a Bun/Effect v4 source tree (`src/host/entry.ts` is the single host entry; `src/core`, `src/key`, `src/summariser` are the engine). An app, so it never deploys as source: `chezmoi/src/private_dot_local/share/dotfiles/symlink_web-tools.tmpl` links `~/.local/share/dotfiles/web-tools` at the checkout, and `run_onchange_after_install-074-web-tools.sh.tmpl` builds `dist/entry.js` there; `symlink_webtools.js.tmpl` under `private_dot_config/opencode/plugins/` loads it. Runtime config renders to `~/.config/dotfiles/web-tools.json` from `chezmoi/src/.chezmoidata/webtools.yaml`. See the tree's `AGENTS.md`
+- `chezmoi/src/private_dot_local/share/dotfiles/skills/` — repository/Git/archive skill store acquired or materialized by chezmoi; `df-skills` owns only receipt-recorded derived archive trees and individual links in the mixed `~/.agents/skills/` registry
+- `chezmoi/src/.chezmoitemplates/zshrc-body` — zsh entry point; `chezmoi/src/modify_private_dot_zshrc` renders it as a marked section so installer-appended lines survive and apply never prompts (same for `zprofile-body`)
+- `chezmoi/src/private_dot_config/private_zsh/init/*.zsh.tmpl` — zsh init modules
 
 ## Shared Logging Library
 
-All bash scripts use a shared logging library at `home/private_dot_local/lib/bash-logging.sh`:
+All bash scripts use a shared logging library at `chezmoi/src/private_dot_local/lib/bash-logging.sh`:
 
 - Colored logging functions: `info`, `warning`, `error`, `fatal` (with no-newline variants `infof`, `warningf`, `errorf`, `fatalf`)
 - Low-level colored output: `_print` (with newline), `_printf` (without)
@@ -171,7 +171,7 @@ All bash scripts use a shared logging library at `home/private_dot_local/lib/bas
 ### Session Logging
 
 Session logging is driven by the hooks in `.chezmoi.toml.tmpl`, whose bodies
-live in `home/private_dot_local/lib/chezmoi-session.sh`:
+live in `chezmoi/src/private_dot_local/lib/chezmoi-session.sh`:
 
 1. **`chezmoi_session_pre apply|update`** creates a private session log under
    `~/.cache/dotfiles/logs/` (0700 directory, 0600 files), writes the section
@@ -195,7 +195,7 @@ to the log — package-manager no-ops and progress rows are dropped, real
 changes kept; failures dump everything to stderr. `BL_LOG_ALL=1` disables the
 success filter. Captured lines get the topic column with a `│` gutter.
 
-The Deno/TS mirror of the format is `home/private_dot_local/lib/df-log.ts`
+The Deno/TS mirror of the format is `chezmoi/src/private_dot_local/lib/df-log.ts`
 (`setTopic(...)`, the same shapes and topic column); keep the two in step. TS
 tools call `setTopic` with their own topic constant; do not read env inside
 `df-log.ts` (it must stay importable with zero permission flags).
@@ -233,35 +233,35 @@ Scripts sharing a subject share a topic; the topic is always lowercase.
 
 ### Adding a Bash Script
 
-1. Create: `home/private_dot_local/bin/executable_scriptname{.tmpl}`
+1. Create: `chezmoi/src/private_dot_local/bin/executable_scriptname{.tmpl}`
 2. Use the bash boilerplate from [coding-patterns.md](coding-patterns.md)
 3. Implement logic in `main()`
 4. Test: `chezmoi apply --dry-run --verbose`
 
 ### Adding a Zsh Module
 
-1. Create: `home/private_dot_config/private_zsh/init/name.zsh.tmpl`
+1. Create: `chezmoi/src/private_dot_config/private_zsh/init/name.zsh.tmpl`
 2. Use the file header style from [coding-patterns.md](coding-patterns.md)
-3. Source it in `home/.chezmoitemplates/zshrc-body` or another init module
+3. Source it in `chezmoi/src/.chezmoitemplates/zshrc-body` or another init module
 
 ### Adding a Lifecycle Script
 
-1. Create: `home/.chezmoiscripts/run_after_install-NNN-description.sh.tmpl`
+1. Create: `chezmoi/src/.chezmoiscripts/run_after_install-NNN-description.sh.tmpl`
 2. Use the lifecycle prelude (see coding-patterns.md § Lifecycle scripts)
 3. Choose prefix: `run_` (every apply), `run_once_`, or `run_onchange_` with
    a content-hash comment of everything the script depends on
-4. Add it to `home/.chezmoidata/runtime-tiers.yaml` and the topic map above
+4. Add it to `chezmoi/src/.chezmoidata/runtime-tiers.yaml` and the topic map above
 
 ### Adding External Archives
 
-1. Create: `home/.chezmoiexternals/name.toml.tmpl`
+1. Create: `chezmoi/src/.chezmoiexternals/name.toml.tmpl`
 2. Define archives with target paths
 3. Use templating for OS-specific paths
 4. Test: `chezmoi apply --dry-run --verbose`
 
 ### Sharing Template Logic
 
-1. Create: `home/.chezmoitemplates/name-tmpl` (NO `.tmpl` suffix)
+1. Create: `chezmoi/src/.chezmoitemplates/name-tmpl` (NO `.tmpl` suffix)
 2. Use in templates: `{{ includeTemplate "name-tmpl" . }}`
 
 ### Testing Changes
@@ -287,7 +287,7 @@ Message: remote was just created and must be visible in config: Find(RefSpec { .
 ```
 
 Permanent fix (applied on work machines automatically):
-`home/.chezmoiscripts/run_after_install-058-fix-system-gitconfig-refspec.sh.tmpl`
+`chezmoi/src/.chezmoiscripts/run_after_install-058-fix-system-gitconfig-refspec.sh.tmpl`
 strips the refspec and registers a `managedconfig.optout` entry — a
 convention some provisioning tools honour to skip re-managing specific keys.
 

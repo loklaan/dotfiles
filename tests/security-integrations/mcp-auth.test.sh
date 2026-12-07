@@ -58,7 +58,7 @@ render_opencode() {
     bwsTokenPath: ($home + "/missing-bws-token")
   }')"
   chezmoi execute-template -S "$REPO/home" --override-data "$data" \
-    --file "$REPO/home/private_dot_config/opencode/modify_private_opencode.json" > "$output"
+    --file "$REPO/chezmoi/src/private_dot_config/opencode/modify_private_opencode.json" > "$output"
 }
 
 render_proxy_config() {
@@ -71,7 +71,7 @@ render_proxy_config() {
     bwsTokenPath: ($home + "/missing-bws-token")
   }')"
   chezmoi execute-template -S "$REPO/home" --override-data "$data" \
-    --file "$REPO/home/private_dot_mcpproxy/modify_private_mcp_config.json" > "$output"
+    --file "$REPO/chezmoi/src/private_dot_mcpproxy/modify_private_mcp_config.json" > "$output"
 }
 
 http_post() {
@@ -102,7 +102,7 @@ chmod 600 "$EXISTING_HOME/.mcpproxy/mcp_config.json"
 render_client "$EXISTING_HOME" claude-code "$ROOT/claude.json"
 chezmoi execute-template -S "$REPO/home" \
   --override-data "{\"chezmoi\":{\"homeDir\":\"$EXISTING_HOME\"}}" \
-  --file "$REPO/home/private_dot_mcpproxy/private_mcp-client-headers.tmpl" > "$ROOT/mcp-client-headers"
+  --file "$REPO/chezmoi/src/private_dot_mcpproxy/private_mcp-client-headers.tmpl" > "$ROOT/mcp-client-headers"
 render_opencode "$EXISTING_HOME" "$ROOT/opencode.json"
 check "OpenCode preserves the bearer header" "$(jq -r '.mcp.servers.mcpproxy.headers.Authorization' "$ROOT/opencode.json")" "Bearer $SCRATCH_KEY"
 check "Claude reads the private header file" "$(jq -r '.mcpproxy.args | join(" ")' "$ROOT/claude.json")" "-y mcp-remote@latest http://127.0.0.1:18321/mcp/ --header-file $EXISTING_HOME/.mcpproxy/mcp-client-headers"

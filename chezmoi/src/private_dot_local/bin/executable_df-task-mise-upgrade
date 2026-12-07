@@ -250,7 +250,7 @@ if (import.meta.main) {
 
 // === Tests =================================================================
 // Run offline with ZERO permission flags:
-//   deno test home/private_dot_local/bin/executable_df-task-mise-upgrade
+//   deno test chezmoi/src/private_dot_local/bin/executable_df-task-mise-upgrade
 // The import.meta.main guard keeps the CLI (and the Node platform import) from
 // firing under test. These cover argument handling through the real CLI parser
 // (`--help` is handled without reaching the handler; an unrecognised flag is

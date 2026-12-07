@@ -10,7 +10,7 @@
 {{- /* Paths chezmoi once installed and has since removed. The merge below is
        additive, and Claude Code persists hook entries across sessions, so a
        removed command lingers here and keeps being invoked after its file is
-       gone. Mirrors the same list in home/dot_claude/modify_settings.json —
+       gone. Mirrors the same list in chezmoi/src/dot_claude/modify_settings.json —
        keep the two in step. Match on the FILE, never the directory:
        sync-credentials.sh still lives in tmux-resurrect-code-agents/. */ -}}
 {{- $deadPathSubstrings := list

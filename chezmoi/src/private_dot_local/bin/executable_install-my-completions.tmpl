@@ -4,7 +4,7 @@
 //
 // Chezmoi renders this template before execution. Keep lint/test commands pointed
 // at rendered output, not the raw .tmpl source:
-//   chezmoi execute-template < home/private_dot_local/bin/executable_install-my-completions.tmpl > /tmp/imc.ts
+//   chezmoi execute-template < chezmoi/src/private_dot_local/bin/executable_install-my-completions.tmpl > /tmp/imc.ts
 //   deno check /tmp/imc.ts && deno fmt --check /tmp/imc.ts && deno lint /tmp/imc.ts && deno test /tmp/imc.ts
 //
 // Effect v4 design (modules verified against effect@4.1.7):
@@ -45,7 +45,7 @@ import * as FileSystem from "npm:effect@4.1.7/FileSystem";
 import * as Path from "npm:effect@4.1.7/Path";
 
 // Shared dotfiles log renderer. At runtime this resolves from ~/.local/bin to
-// ~/.local/lib (chezmoi: home/private_dot_local/lib/df-log.ts).
+// ~/.local/lib (chezmoi: chezmoi/src/private_dot_local/lib/df-log.ts).
 import {
   detail,
   fail,

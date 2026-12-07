@@ -740,7 +740,7 @@ if (import.meta.main) {
 // ===========================================================================
 // Tests. Offline tests run unconditionally with zero permission flags:
 //
-//   deno test home/private_dot_local/bin/executable_notify
+//   deno test chezmoi/src/private_dot_local/bin/executable_notify
 //
 // They cover the bash-derived arg parser and the per-notifier argv builders
 // (the chief regression risk when porting the shell logic). The integration
@@ -748,7 +748,7 @@ if (import.meta.main) {
 // default run needs no secret and no network:
 //
 //   PUSHBULLET_ACCESS_TOKEN="$(bws-get-or-empty <uuid> ~/.config/chezmoi/secrets/bws-access-token.txt)" \
-//     deno test --allow-net=api.pushbullet.com --allow-env home/private_dot_local/bin/executable_notify
+//     deno test --allow-net=api.pushbullet.com --allow-env chezmoi/src/private_dot_local/bin/executable_notify
 //
 // Two paths can only be checked manually:
 //   - desktop dispatch: `./notify "hi"` fires a real OS notification.
@@ -1119,7 +1119,7 @@ itEffect(
 // DESTRUCTIVE smoke: actually sends a note to the newest device. Double-gated —
 // needs both a token AND PUSHBULLET_SMOKE_SEND=1 — so it never fires on a plain
 // `deno test`, only when explicitly opted in:
-//   PUSHBULLET_ACCESS_TOKEN=… PUSHBULLET_SMOKE_SEND=1 deno test --allow-net=api.pushbullet.com --allow-env home/private_dot_local/bin/executable_notify
+//   PUSHBULLET_ACCESS_TOKEN=… PUSHBULLET_SMOKE_SEND=1 deno test --allow-net=api.pushbullet.com --allow-env chezmoi/src/private_dot_local/bin/executable_notify
 itEffect(
   "sends a real note to the newest device [needs token + PUSHBULLET_SMOKE_SEND=1]",
   Effect.gen(function* () {

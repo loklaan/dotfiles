@@ -36,16 +36,16 @@ prepare_home() {
   local home="$1"
   mkdir -p "$home/.local/lib" "$home/.cache/dotfiles/logs" "$home/shims"
   chmod 700 "$home/.cache/dotfiles" "$home/.cache/dotfiles/logs"
-  cp "$REPO/home/private_dot_local/lib/bash-logging.sh" "$home/.local/lib/"
-  cp "$REPO/home/private_dot_local/lib/chezmoi-session.sh" "$home/.local/lib/"
-  cp "$REPO/home/private_dot_local/lib/term-colour.sh" "$home/.local/lib/"
+  cp "$REPO/chezmoi/src/private_dot_local/lib/bash-logging.sh" "$home/.local/lib/"
+  cp "$REPO/chezmoi/src/private_dot_local/lib/chezmoi-session.sh" "$home/.local/lib/"
+  cp "$REPO/chezmoi/src/private_dot_local/lib/term-colour.sh" "$home/.local/lib/"
 }
 
 render_github_token() {
   local output="$1"
   chezmoi execute-template -S "$REPO/home" \
     --override-data '{"machineProfile":"personal"}' \
-    --file "$REPO/home/private_dot_local/bin/executable_github-token.tmpl" > "$output"
+    --file "$REPO/chezmoi/src/private_dot_local/bin/executable_github-token.tmpl" > "$output"
   chmod 755 "$output"
 }
 
@@ -235,8 +235,8 @@ done
 
 printf '\nprivate source attributes and bootstrap tracing\n'
 for source in \
-  home/dot_codex/modify_private_config.toml \
-  home/private_dot_mcpproxy/private_mcp-client-headers.tmpl; do
+  chezmoi/src/dot_codex/modify_private_config.toml \
+  chezmoi/src/private_dot_mcpproxy/private_mcp-client-headers.tmpl; do
   [[ -f "$REPO/$source" ]] && ok "private source exists: $source" ||
     no "private source missing: $source"
 done

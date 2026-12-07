@@ -19,7 +19,7 @@
     {
       "customType": "regex",
       "description": "chezmoi externals pinned to a full commit SHA on a branch",
-      "managerFilePatterns": ["/^home/\\.chezmoiexternals/[^/]+\\.toml\\.tmpl$/"],
+      "managerFilePatterns": ["/^chezmoi/src/\\.chezmoiexternals/[^/]+\\.toml\\.tmpl$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>git-refs) depName=(?<depName>\\S+) currentValue=(?<currentValue>\\S+)\\s*\\n\\s*url = \"https://github\\.com/[^/]+/[^/]+/archive/(?<currentDigest>[0-9a-f]{40})\\.tar\\.gz\""
       ]
@@ -27,7 +27,7 @@
     {
       "customType": "regex",
       "description": "chezmoi externals pinned to a GitHub release tag",
-      "managerFilePatterns": ["/^home/\\.chezmoiexternals/[^/]+\\.toml\\.tmpl$/"],
+      "managerFilePatterns": ["/^chezmoi/src/\\.chezmoiexternals/[^/]+\\.toml\\.tmpl$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>github-releases) depName=(?<depName>\\S+)\\s*\\n\\s*url = \"https://github\\.com/[^/]+/[^/]+/releases/download/(?<currentValue>[^/\"]+)/"
       ]
@@ -36,7 +36,7 @@
       "customType": "regex",
       "description": "Inline pins: `# renovate: datasource=... depName=... [versioning=...]` above a line whose first quoted string is the version. The version may not contain `/`, so the URL lines of the externals managers above never match (Renovate regexes are RE2: no lookahead)",
       "managerFilePatterns": [
-        "/^home/.+/",
+        "/^chezmoi/src/.+/",
         "/^install\\.sh$/"
       ],
       "matchStrings": [
@@ -55,7 +55,7 @@
     {
       "description": "One weekly PR for all chezmoi externals (inline pins elsewhere get their own PRs)",
       "matchManagers": ["custom.regex"],
-      "matchFileNames": ["home/.chezmoiexternals/**"],
+      "matchFileNames": ["chezmoi/src/.chezmoiexternals/**"],
       "groupName": "chezmoi externals"
     },
     {

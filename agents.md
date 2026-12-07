@@ -6,7 +6,7 @@ subject. Read the pointer before touching the area.
 
 ## What this is
 
-A chezmoi source tree. `.chezmoiroot` is `home/`, so every file under `home/` is
+A chezmoi source tree. `.chezmoiroot` is `chezmoi/src/`, so every file under `chezmoi/src/` is
 a source file that chezmoi renders into `$HOME`. The repository is a desired-state
 model for a user environment: templates resolve per-machine variation, externals
 pin upstream content, and numbered scripts run in dependency order.
@@ -18,7 +18,7 @@ survive changes to the tools.
 
 ## Hard rules
 
-- **Never edit files under `~/` directly.** Edit the source file in `home/`.
+- **Never edit files under `~/` directly.** Edit the source file in `chezmoi/src/`.
   Resolve the mapping with `chezmoi source-path <target>`.
 - **Load the `coding-chezmoi` skill** before creating or editing any file here.
   It carries source-path mapping, template conventions, script patterns and the
@@ -53,10 +53,10 @@ survive changes to the tools.
 
 ## Sub-projects
 
-`home/private_dot_local/share/dotfiles/web-tools/` is a self-contained
-Bun/Effect project with its own
-[`AGENTS.md`](home/private_dot_local/share/dotfiles/web-tools/AGENTS.md). It
-overrides this file for anything inside that tree.
+`apps/web-tools/` is a self-contained Bun/Effect project with its own
+[`AGENTS.md`](apps/web-tools/AGENTS.md). It overrides this file for anything
+inside that tree. It deploys as a symlink from
+`~/.local/share/dotfiles/web-tools`, never as copied source.
 
 ## Verify
 

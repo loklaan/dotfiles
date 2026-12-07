@@ -6,7 +6,7 @@ IFS=$'\n\t'
 # Detect piped execution (curl | bash sets BASH_SOURCE[0] to empty or "-")
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ "${BASH_SOURCE[0]}" != "-" ]; then
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  source "${SCRIPT_DIR}/home/private_dot_local/lib/bash-logging.sh"
+  source "${SCRIPT_DIR}/chezmoi/src/private_dot_local/lib/bash-logging.sh"
   setup_session_logging "$(basename "$0")" "install"
 else
   # Piped mode: SCRIPT_DIR unavailable, use simple echo-based logging

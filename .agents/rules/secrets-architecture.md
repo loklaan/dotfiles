@@ -68,7 +68,7 @@ Key properties:
 
 ## `bws-get-or-empty` wrapper
 
-`~/.local/lib/bws-get-or-empty` (source: `home/private_dot_local/lib/executable_bws-get-or-empty`)
+`~/.local/lib/bws-get-or-empty` (source: `chezmoi/src/private_dot_local/lib/executable_bws-get-or-empty`)
 
 Contract:
 - Stdin: ignored.
@@ -171,5 +171,5 @@ quarantine state are separate.
 | `~/.local/lib/bws-get-or-empty` | Soft-fail wrapper used by templates |
 | `~/.local/lib/chezmoi-preflight.sh` | apply.pre / update.pre hook |
 | `~/.local/bin/df-setup` | Doctor + `--probe-bws` probe |
-| `home/.chezmoi.toml.tmpl` | Defines `bwsTokenPath` and `bwsId*` data variables |
+| `chezmoi/src/.chezmoi.toml.tmpl` | Defines `bwsTokenPath` and `bwsId*` data variables |
 | `install.sh` | Bootstrap flow: writes token file with correct permissions |

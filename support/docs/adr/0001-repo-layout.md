@@ -5,10 +5,11 @@
 
 ## Context
 
-The repository currently holds four different kinds of thing in a single tree:
+Before the split, the repository held four different kinds of thing in a single
+tree:
 
 1. **Rendered config** — files chezmoi projects into `$HOME`. `.chezmoiroot`
-   points at `home/`, so everything a machine receives is addressed relative to
+   pointed at `home/`, so everything a machine received was addressed relative to
    that directory.
 2. **Shipped programs** — the single-file Deno/Effect tools under
    `home/private_dot_local/bin/` that chezmoi materialises into `~/.local/bin`.
@@ -20,8 +21,8 @@ The repository currently holds four different kinds of thing in a single tree:
 4. **Repo-only artefacts** — the shell test suites under `tests/`, the diagram
    sources under `support/`, and the agent knowledge under `.agents/`.
 
-These are mixed because `home/` is the projection root: anything that must exist
-on the target has to live below it. That forces repo-only things that are
+These were mixed because `home/` was the projection root: anything that had to
+exist on the target had to live below it. That forces repo-only things that are
 *related* to a deployed thing to either move under `home/` and be excluded by
 `.chezmoiignore`, or live outside and be kept in step by hand. `web-tools` is
 the clearest example: its source deploys, but its test suite and lockfile are
@@ -31,7 +32,7 @@ tree.
 The per-runtime config (the repo-root `deno.json`, `tsconfig.json`, `deno.lock`)
 is also re-projected by hand into `~/.local/bin` through
 `private_dot_local/bin/*.json.tmpl`, which reach back out of the projection root
-with `../`.
+with `../../`.
 
 The cost is ambiguity. A path under `home/` might be rendered config, a shipped
 program, a shipped project, or repo-only scaffolding. The `df-` prefix, meant to
@@ -135,13 +136,15 @@ phase can be reverted independently.
 
 1. **Layout and ADR.** Introduce `chezmoi/src`, set `.chezmoiroot`, fix template
    `include` depths. No behaviour change: a dry-run apply proposes no target
-   change.
+   change. **Done.**
 2. **Reference sweep.** Re-point every repository reference (`install.sh`,
    `.mise.toml`, `tests/`, `.agents/`, docs) from `home/...` to
-   `chezmoi/src/...`.
-3. **`apps/` and `support/`.** Move `web-tools` to `apps/`, introduce
-   `support/tools/`, `support/lib/`, `support/tests/`, `support/projects.yaml`,
-   and the `check` umbrella; rename repo-only `df-` tools.
+   `chezmoi/src/...`. **Done**, together with moving `web-tools` to `apps/`,
+   deploying it as a symlink, and re-pointing the runtime-tier manifest.
+3. **`apps/` and `support/`.** Move `web-tools` to `apps/` (**done**),
+   introduce `support/tools/`, `support/lib/`, `support/tests/`,
+   `support/projects.yaml`, and the `check` umbrella; rename repo-only `df-`
+   tools (**pending**).
 
 **Rollback:** revert the phase's commit. Phase 1 is a pure move plus
 `.chezmoiroot` and include-depth edits, so reverting restores the previous source

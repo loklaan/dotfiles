@@ -6,11 +6,11 @@ document owns the contracts. The README keeps only the mental model.
 Load this alongside [the system model](system-model.md): the skill lifecycle is one
 instance of projection, resolution, materialisation, reconciliation and observation.
 
-**Verified against** `home/private_dot_local/bin/executable_df-skills`,
-`home/private_dot_config/private_dotfiles/private_skill-lifecycle.json.tmpl`,
-`home/.chezmoidata/skill-lifecycle.yaml`,
-`home/.chezmoiexternals/claude-skills.toml.tmpl` and
-`home/.chezmoiscripts/run_after_install-060-skills.sh.tmpl`. If this document and
+**Verified against** `chezmoi/src/private_dot_local/bin/executable_df-skills`,
+`chezmoi/src/private_dot_config/private_dotfiles/private_skill-lifecycle.json.tmpl`,
+`chezmoi/src/.chezmoidata/skill-lifecycle.yaml`,
+`chezmoi/src/.chezmoiexternals/claude-skills.toml.tmpl` and
+`chezmoi/src/.chezmoiscripts/run_after_install-060-skills.sh.tmpl`. If this document and
 those files disagree, the files win — fix the document.
 
 ## Ownership boundary
@@ -212,7 +212,7 @@ preservation errors are the intended diagnostics; do not soften them.
 ## Apply ordering
 
 One hook owns the whole lifecycle:
-`home/.chezmoiscripts/run_after_install-060-skills.sh.tmpl`.
+`chezmoi/src/.chezmoiscripts/run_after_install-060-skills.sh.tmpl`.
 
 1. **Acquisition and materialisation** — the chezmoi file phase, the
    `claude-skills` external (`type = "archive"`, `exact = true`;

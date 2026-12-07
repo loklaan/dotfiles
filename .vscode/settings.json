@@ -2,15 +2,15 @@
   "deno.config": "./deno.json",
   "deno.enable": true,
   "deno.enablePaths": [
-    "home/private_dot_local/bin"
+    "chezmoi/src/private_dot_local/bin"
   ],
   "files.associations": {
-    "**/home/private_dot_local/bin/executable_cw": "typescript",
-    "**/home/private_dot_local/bin/executable_df-json-escape": "typescript",
-    "**/home/private_dot_local/bin/executable_df-lint-runtimes": "typescript",
-    "**/home/private_dot_local/bin/executable_df-task-chezmoi-update": "typescript",
-    "**/home/private_dot_local/bin/executable_df-task-mise-upgrade": "typescript",
-    "**/home/private_dot_local/bin/executable_notify": "typescript",
-    "**/home/private_dot_local/bin/executable_transcribe": "typescript"
+    "**/chezmoi/src/private_dot_local/bin/executable_cw": "typescript",
+    "**/chezmoi/src/private_dot_local/bin/executable_df-json-escape": "typescript",
+    "**/chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes": "typescript",
+    "**/chezmoi/src/private_dot_local/bin/executable_df-task-chezmoi-update": "typescript",
+    "**/chezmoi/src/private_dot_local/bin/executable_df-task-mise-upgrade": "typescript",
+    "**/chezmoi/src/private_dot_local/bin/executable_notify": "typescript",
+    "**/chezmoi/src/private_dot_local/bin/executable_transcribe": "typescript"
   }
 }

@@ -2,7 +2,7 @@
 
 // df-dictation-archive — immutable, optionally age-encrypted dictation archive.
 // Usage: df-dictation-archive [run|status|verify] [--help]
-// Configure home/.chezmoidata/dictation-archive.yaml, projected on macOS to
+// Configure chezmoi/src/.chezmoidata/dictation-archive.yaml, projected on macOS to
 // ~/.config/dotfiles/dictation-archive.json. Flags > config file > built-in defaults.
 // run is the default. --dry-run is read-only; --limit selects oldest-first.
 // Plain-text count summaries by default; --json selects whitelisted JSON.
@@ -342,7 +342,7 @@ const requireEncryption = (config: Configuration, allowed: boolean) =>
     new ConfigError({
       key: "encryption.recipients",
       message:
-        "no age recipients configured; set home/.chezmoidata/dictation-archive.yaml or --recipient, or explicitly accept unencrypted objects with --allow-plaintext",
+        "no age recipients configured; set chezmoi/src/.chezmoidata/dictation-archive.yaml or --recipient, or explicitly accept unencrypted objects with --allow-plaintext",
     }),
   );
 const desiredObjects = (
@@ -1829,7 +1829,7 @@ const requireDestination = (config: Configuration) =>
     new ConfigError({
       key: "destination.path",
       message:
-        "destination is not configured; edit home/.chezmoidata/dictation-archive.yaml or pass --path and optionally --host/--user/--port/--identity-file",
+        "destination is not configured; edit chezmoi/src/.chezmoidata/dictation-archive.yaml or pass --path and optionally --host/--user/--port/--identity-file",
     }),
   );
 const lockDirectory = Effect.fn("State.lock")(function* (directory: string) {
@@ -2573,7 +2573,7 @@ if (import.meta.main) {
 }
 
 // === Tests ===============================================================
-// deno test --config deno.json home/private_dot_local/bin/executable_df-dictation-archive
+// deno test --config deno.json chezmoi/src/private_dot_local/bin/executable_df-dictation-archive
 // No permission flags; real-process integration is explicitly env-gated below.
 const fixtureId = "00000000-0000-4000-8000-000000000001";
 const floatWav = (extraChunk: boolean): Uint8Array => {

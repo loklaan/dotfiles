@@ -32,13 +32,13 @@ unlocked() { [ ! -e "$BOX/.git/checkout-sync.lock" ]; }
 push() { (cd "$SB/work" && echo "$1" >version.txt && g add -A && g commit -q -m "$1" && git push -q origin "$BR") && git -C "$SB/work" rev-parse HEAD; }
 BUILD='pnpm build'
 sync() {
-  bash -c 'source "$1/home/private_dot_local/lib/bash-logging.sh"; source "$1/home/private_dot_local/lib/checkout-sync.sh"; shift; cs_sync "$@"' \
+  bash -c 'source "$1/chezmoi/src/private_dot_local/lib/bash-logging.sh"; source "$1/chezmoi/src/private_dot_local/lib/checkout-sync.sh"; shift; cs_sync "$@"' \
     _ "$ROOT" box "$BOX" "$@" >"$SB/out" 2>&1
   echo $? >"$SB/rc"
 }
 
 mkdir -p "$HOME/.local/bin" "$HOME/.local/lib"
-cp "$ROOT/home/private_dot_local/lib/bash-logging.sh" "$ROOT/home/private_dot_local/lib/checkout-sync.sh" "$HOME/.local/lib/"
+cp "$ROOT/chezmoi/src/private_dot_local/lib/bash-logging.sh" "$ROOT/chezmoi/src/private_dot_local/lib/checkout-sync.sh" "$HOME/.local/lib/"
 cat >"$HOME/.local/bin/pnpm" <<'EOF'
 #!/bin/sh
 rm -f dist
@@ -140,7 +140,7 @@ touch "$SB/work/BROKEN"
 push c7 >/dev/null
 jq -n --arg box "$BOX" '{data: {checkouts: {box: {path: $box, build: "pnpm build"}, gone: {path: "{homeDir}/missing"}}}}' >"$SB/config.json"
 chezmoi execute-template --config "$SB/config.json" -S "$ROOT" -D "$SB/destination" \
-  -f "$ROOT/home/.chezmoiscripts/run_after_install-073-sync-checkouts.sh.tmpl" >"$SB/apply.sh"
+  -f "$ROOT/chezmoi/src/.chezmoiscripts/run_after_install-073-sync-checkouts.sh.tmpl" >"$SB/apply.sh"
 bash -n "$SB/apply.sh"
 bash "$SB/apply.sh" >"$SB/out" 2>&1
 echo $? >"$SB/rc"
@@ -149,7 +149,7 @@ check "apply script: reports the failure" said 'build failed'
 check "apply script: reports the missing checkout" said 'no checkout at'
 echo '{}' >"$SB/empty.json"
 [ -z "$(chezmoi execute-template --config "$SB/empty.json" -S "$ROOT" -D "$SB/destination" \
-  -f "$ROOT/home/.chezmoiscripts/run_after_install-073-sync-checkouts.sh.tmpl" | tr -d '[:space:]')" ] ||
+  -f "$ROOT/chezmoi/src/.chezmoiscripts/run_after_install-073-sync-checkouts.sh.tmpl" | tr -d '[:space:]')" ] ||
   { echo "FAIL: apply script renders without checkouts"; FAILED=1; }
 
 [ "$FAILED" = 0 ] && printf 'PASS: checkout sync fast-forwards, rebuilds, rolls back, skips safely, never fails the apply\n'

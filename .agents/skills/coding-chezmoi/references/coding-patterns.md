@@ -6,7 +6,7 @@ Generic shell scripting patterns are covered by the `lochy:coding:shell` skill. 
 
 ### Boilerplate
 
-Standalone and bin bash scripts MUST include these elements in order. Lifecycle scripts in `home/.chezmoiscripts/` use the shorter prelude form in [Lifecycle scripts](#lifecycle-scripts) instead. Sourced library files (e.g., `bash-logging.sh`) follow their own conventions.
+Standalone and bin bash scripts MUST include these elements in order. Lifecycle scripts in `chezmoi/src/.chezmoiscripts/` use the shorter prelude form in [Lifecycle scripts](#lifecycle-scripts) instead. Sourced library files (e.g., `bash-logging.sh`) follow their own conventions.
 
 **Secret-output exception:** utilities such as `github-token` whose stdout is a credential API must omit `setup_session_logging`; it tees stdout into a log. They may still source the library for help and error reporting. Credential writers must suspend `xtrace` before reading or generating secret values, restore its previous state afterward, and pass secrets to subprocesses through private files or environment variables, never argv. See [Secrets Architecture](../../../rules/secrets-architecture.md).
 
@@ -78,7 +78,7 @@ main "$@"
 
 ### Lifecycle scripts
 
-Every script in `home/.chezmoiscripts/` is a `.sh.tmpl` that opens with a
+Every script in `chezmoi/src/.chezmoiscripts/` is a `.sh.tmpl` that opens with a
 literal shebang on line 1 (after any `{{- … -}}` gate, which trims to
 nothing), then the shared `script-prelude` partial with the script's log topic,
 then a 1-3 line `#` comment saying what it does:
@@ -228,7 +228,7 @@ Or use `.brewprefix` from data variables (defined in `.chezmoi.toml.tmpl`).
 
 ### Package Lists
 
-Package lists live in `home/.chezmoidata/packages.yaml` (`packages.darwin.{taps,brews,casks}`,
+Package lists live in `chezmoi/src/.chezmoidata/packages.yaml` (`packages.darwin.{taps,brews,casks}`,
 `packages.linux.{common,apt,apk,yum}`), not inline in templates. Always use
 `sortAlpha | uniq` when processing them:
 

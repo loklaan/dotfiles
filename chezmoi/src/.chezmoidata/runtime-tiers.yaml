@@ -29,93 +29,93 @@ runtimeTiers:
       tier: bootstrap
       lang: bash
 
-    # --- home/private_dot_local/bin (29) ---
-    - path: home/private_dot_local/bin/executable_cw
+    # --- chezmoi/src/private_dot_local/bin (29) ---
+    - path: chezmoi/src/private_dot_local/bin/executable_cw
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_d2.tmpl
+    - path: chezmoi/src/private_dot_local/bin/executable_d2.tmpl
       tier: na
       lang: stub
-    - path: home/private_dot_local/bin/executable_df-agent-state
+    - path: chezmoi/src/private_dot_local/bin/executable_df-agent-state
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-coder-url
+    - path: chezmoi/src/private_dot_local/bin/executable_df-coder-url
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-dictation-archive
+    - path: chezmoi/src/private_dot_local/bin/executable_df-dictation-archive
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-effect-v4-reference
+    - path: chezmoi/src/private_dot_local/bin/executable_df-effect-v4-reference
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-json-escape
+    - path: chezmoi/src/private_dot_local/bin/executable_df-json-escape
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-lint-runtimes
+    - path: chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-mcpproxy-serve
+    - path: chezmoi/src/private_dot_local/bin/executable_df-mcpproxy-serve
       tier: runtime
       lang: bash
-    - path: home/private_dot_local/bin/executable_df-mcpproxy-rotate-key
+    - path: chezmoi/src/private_dot_local/bin/executable_df-mcpproxy-rotate-key
       tier: runtime
       lang: bash
-    - path: home/private_dot_local/bin/executable_df-opencode-cost.tmpl
+    - path: chezmoi/src/private_dot_local/bin/executable_df-opencode-cost.tmpl
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-opencode-migrate
+    - path: chezmoi/src/private_dot_local/bin/executable_df-opencode-migrate
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-opencode-serve
+    - path: chezmoi/src/private_dot_local/bin/executable_df-opencode-serve
       tier: runtime
       lang: bash
-    - path: home/private_dot_local/bin/executable_df-opencode-pair
+    - path: chezmoi/src/private_dot_local/bin/executable_df-opencode-pair
       tier: runtime
       lang: bash
-    - path: home/private_dot_local/bin/executable_df-setup.tmpl
+    - path: chezmoi/src/private_dot_local/bin/executable_df-setup.tmpl
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-skulk-serve
+    - path: chezmoi/src/private_dot_local/bin/executable_df-skulk-serve
       tier: runtime
       lang: bash
-    - path: home/private_dot_local/bin/executable_df-skills
+    - path: chezmoi/src/private_dot_local/bin/executable_df-skills
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-task-chezmoi-apply
+    - path: chezmoi/src/private_dot_local/bin/executable_df-task-chezmoi-apply
       tier: bootstrap
       lang: bash
-    - path: home/private_dot_local/bin/executable_df-task-chezmoi-update
+    - path: chezmoi/src/private_dot_local/bin/executable_df-task-chezmoi-update
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-task-mise-upgrade
+    - path: chezmoi/src/private_dot_local/bin/executable_df-task-mise-upgrade
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_df-task-update
+    - path: chezmoi/src/private_dot_local/bin/executable_df-task-update
       tier: runtime
       lang: bash
-    - path: home/private_dot_local/bin/executable_github-token.tmpl
+    - path: chezmoi/src/private_dot_local/bin/executable_github-token.tmpl
       tier: na
       lang: bash
-    - path: home/private_dot_local/bin/executable_install-my-completions.tmpl
+    - path: chezmoi/src/private_dot_local/bin/executable_install-my-completions.tmpl
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_install-my-packages.tmpl
+    - path: chezmoi/src/private_dot_local/bin/executable_install-my-packages.tmpl
       tier: bootstrap
       lang: bash
-    - path: home/private_dot_local/bin/executable_notify
+    - path: chezmoi/src/private_dot_local/bin/executable_notify
       tier: runtime
       lang: deno
-    - path: home/private_dot_local/bin/executable_pushbullet-mcp
+    - path: chezmoi/src/private_dot_local/bin/executable_pushbullet-mcp
       tier: runtime
       lang: bash
-    - path: home/private_dot_local/bin/executable_safe-rm
+    - path: chezmoi/src/private_dot_local/bin/executable_safe-rm
       tier: bootstrap
       lang: bash
-    - path: home/private_dot_local/bin/executable_transcribe
+    - path: chezmoi/src/private_dot_local/bin/executable_transcribe
       tier: runtime
       lang: deno
 
-    # --- home/.chezmoiscripts (20) ---
+    # --- chezmoi/src/.chezmoiscripts (20) ---
     #
     # POLICY: The post-050 chezmoiscripts (056 and above) are INTENTIONALLY
     # tier:runtime / lang:bash — this is deliberate policy, NOT a conversion backlog.
@@ -124,98 +124,98 @@ runtimeTiers:
     #
     # run_before scripts execute before any target is materialised, so they are
     # bootstrap-tier and must not depend on deno or freshly deployed libs.
-    - path: home/.chezmoiscripts/run_before_install-056-generate-mcpproxy-api-key.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_before_install-056-generate-mcpproxy-api-key.sh.tmpl
       tier: bootstrap
       lang: bash
-    - path: home/.chezmoiscripts/run_onchange_after_install-050-install-packages.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-050-install-packages.sh.tmpl
       tier: bootstrap
       lang: bash
-    - path: home/.chezmoiscripts/run_after_install-054-tmux-continuum-boot.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_after_install-054-tmux-continuum-boot.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_once_after_install-055-retire-legacy-daemons.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_once_after_install-055-retire-legacy-daemons.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_onchange_after_install-056-pitchfork-daemons.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-056-pitchfork-daemons.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_after_install-060-skills.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_after_install-060-skills.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_onchange_after_install-066-nginx-sites.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-066-nginx-sites.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_onchange_after_install-068-reload-hex-settings.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-068-reload-hex-settings.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_after_install-073-sync-checkouts.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_after_install-073-sync-checkouts.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_once_after_install-072-retire-opencode1-daemon.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_once_after_install-072-retire-opencode1-daemon.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_onchange_after_install-073-opencode-db-merge.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-073-opencode-db-merge.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_onchange_after_install-074-web-tools.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-074-web-tools.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_onchange_after_install-100-install-zsh-completions.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-100-install-zsh-completions.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_once_after_install-100-change-term.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_once_after_install-100-change-term.sh.tmpl
       tier: runtime
       lang: bash
-    - path: home/.chezmoiscripts/run_onchange_after_install-100-install-fonts.sh.tmpl
+    - path: chezmoi/src/.chezmoiscripts/run_onchange_after_install-100-install-fonts.sh.tmpl
       tier: runtime
       lang: bash
 
-    # --- home/private_dot_local/lib (14, all sourced) ---
-    - path: home/private_dot_local/lib/bash-logging.sh
+    # --- chezmoi/src/private_dot_local/lib (14, all sourced) ---
+    - path: chezmoi/src/private_dot_local/lib/bash-logging.sh
       tier: bootstrap
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/chezmoi-session.sh
+    - path: chezmoi/src/private_dot_local/lib/chezmoi-session.sh
       tier: bootstrap
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/term-colour.sh
+    - path: chezmoi/src/private_dot_local/lib/term-colour.sh
       tier: bootstrap
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/pitchfork-lifecycle.sh
+    - path: chezmoi/src/private_dot_local/lib/pitchfork-lifecycle.sh
       tier: bootstrap
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/chezmoi-preflight.sh
+    - path: chezmoi/src/private_dot_local/lib/chezmoi-preflight.sh
       tier: bootstrap
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/executable_bws-get-or-empty
+    - path: chezmoi/src/private_dot_local/lib/executable_bws-get-or-empty
       tier: na
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/checkout-sync.sh
+    - path: chezmoi/src/private_dot_local/lib/checkout-sync.sh
       tier: runtime
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/open.sh
+    - path: chezmoi/src/private_dot_local/lib/open.sh
       tier: na
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/shell-aliases.sh
+    - path: chezmoi/src/private_dot_local/lib/shell-aliases.sh
       tier: na
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/ssh.sh
+    - path: chezmoi/src/private_dot_local/lib/ssh.sh
       tier: na
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/term.zsh
+    - path: chezmoi/src/private_dot_local/lib/term.zsh
       tier: na
       lang: bash
       sourced: true
-    - path: home/private_dot_local/lib/tmux-resurrect-code-agents
+    - path: chezmoi/src/private_dot_local/lib/tmux-resurrect-code-agents
       tier: na
       lang: bash
       sourced: true

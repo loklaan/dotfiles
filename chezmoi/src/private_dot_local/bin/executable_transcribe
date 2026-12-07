@@ -532,7 +532,7 @@ if (import.meta.main) {
 // the chief logic risk and are fully covered offline. Model load and inference
 // require network + WebGPU/wasm and are out of scope for a hermetic test run.
 //
-//   deno test home/private_dot_local/bin/executable_transcribe
+//   deno test chezmoi/src/private_dot_local/bin/executable_transcribe
 //
 // All tests below run with ZERO permission flags and never touch the network,
 // filesystem, or ffmpeg. The import.meta.main guard above ensures the CLI does

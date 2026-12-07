@@ -1,7 +1,7 @@
 # Weekly dependency bumps. Every job opens or updates a PR; none merges.
 #
 #   bump      re-resolves the global mise requests into
-#             home/private_dot_config/mise/mise.lock (`mise lock --global
+#             chezmoi/src/private_dot_config/mise/mise.lock (`mise lock --global
 #             --bump`), honouring the config's minimum_release_age, and opens
 #             or updates the deps/mise-lock PR.
 #   verify    replays the lock with `mise install --locked` into an empty data
@@ -23,9 +23,9 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - home/private_dot_config/mise/config.toml
-      - home/private_dot_config/mise/mise.lock
-      - home/private_dot_config/mise/dot_mise/locks/**
+      - chezmoi/src/private_dot_config/mise/config.toml
+      - chezmoi/src/private_dot_config/mise/mise.lock
+      - chezmoi/src/private_dot_config/mise/dot_mise/locks/**
       - .github/workflows/deps-bump.yml
 
 permissions: {}
@@ -35,7 +35,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MISE_CONFIG: home/private_dot_config/mise/config.toml
+  MISE_CONFIG: chezmoi/src/private_dot_config/mise/config.toml
   # The repo .mise.toml defines [hooks]: mise only loads it when trusted, and
   # its hooks are for local checkouts, so CI trusts it and skips them.
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
@@ -93,8 +93,8 @@ jobs:
           branch: deps/mise-lock
           delete-branch: true
           add-paths: |
-            home/private_dot_config/mise/mise.lock
-            home/private_dot_config/mise/dot_mise/locks/**
+            chezmoi/src/private_dot_config/mise/mise.lock
+            chezmoi/src/private_dot_config/mise/dot_mise/locks/**
           commit-message: "bump mise.lock"
           title: "bump mise.lock"
           body-path: ${{ runner.temp }}/body.md

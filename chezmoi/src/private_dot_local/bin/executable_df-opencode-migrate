@@ -1118,7 +1118,7 @@ if (import.meta.main) {
 }
 
 // === Tests ================================================================
-// deno test home/private_dot_local/bin/executable_df-opencode-migrate
+// deno test chezmoi/src/private_dot_local/bin/executable_df-opencode-migrate
 // Pure construction only: zero permission flags.
 
 const assert = (condition: boolean, message: string): void => {

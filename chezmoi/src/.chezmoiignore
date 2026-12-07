@@ -17,10 +17,6 @@ Library/**
 .local/bin/df-mcpproxy-serve
 .config/dotfiles/mcpproxy-serve.env
 {{ end }}
-{{- /* web-tools (OpenCode web fetch): the source tree deploys so the install
-       script can build it. Tests and the bundle stay out of the deployed tree:
-       dist/ is written by the build, node_modules/ by bun install, and tests are
-       repo-only. */}}
-.local/share/dotfiles/web-tools/test
-.local/share/dotfiles/web-tools/dist
-.local/share/dotfiles/web-tools/node_modules
+{{- /* web-tools (OpenCode web fetch) is an app: it lives in the repository's
+       apps/ plane and deploys as a symlink (symlink_web-tools), so there is no
+       source tree here to carve test/, dist/ or node_modules/ out of. */}}

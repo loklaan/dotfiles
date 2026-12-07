@@ -1,0 +1,11 @@
+{{- /* The web-fetch capability lives in the repository's apps/ plane, because it
+       has a build step and a test suite: nothing that builds or tests may sit in
+       the projection root (ADR 0001). This links the deployed path at the
+       checkout's copy instead of copying the tree, so the build reads the same
+       source the repo does.
+
+       Derived from the source dir rather than a hard-coded checkout path, so it
+       works from any clone or worktree: sourceDir is <repo>/chezmoi/src, the app
+       is <repo>/apps/web-tools. The build script (run_onchange_after_install-074)
+       writes dist/ and node_modules/ beside it; both are gitignored in the app. */ -}}
+{{ joinPath .chezmoi.sourceDir ".." ".." "apps" "web-tools" }}

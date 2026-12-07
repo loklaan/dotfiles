@@ -23,7 +23,7 @@
 // only resolves the workspace name. CODER_WORKSPACE_NAME is the canonical
 // identifier, set by the Coder agent; /run/coder/agent.conf is the fallback for
 // contexts where it was never exported into the environment. Same invariant as
-// home/private_dot_config/pitchfork/config.toml.tmpl — do not "simplify" it.
+// chezmoi/src/private_dot_config/pitchfork/config.toml.tmpl — do not "simplify" it.
 //
 // WHY THE NARROW --allow-env: argument parsing is the
 // effect/cli Command/Argument surface, whose runtime needs

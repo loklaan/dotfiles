@@ -2923,13 +2923,13 @@ function* inspectState(active: Active, locations: Locations) {
 // and rule the repository itself declares, the curated setups in
 // .agents/catalogue/setups/, and the provider facts in
 // .agents/catalogue/providers.yaml, as finished files plus a manifest. The
-// repository defaults in home/.chezmoidata/skill-lifecycle.yaml are the
+// repository defaults in chezmoi/src/.chezmoidata/skill-lifecycle.yaml are the
 // allow-list: machine-local
 // skillSources are never exported. Applied state is exported only after
 // `chezmoi verify` confirms it matches the source, and archive skills only after
 // their acquisition matches the declared lock.
 export const catalogueFormat = "dotfiles-catalogue/v1";
-// Repo-relative home of the publication facts; outside home/ so chezmoi never
+// Repo-relative home of the publication facts; outside chezmoi/src/ so chezmoi never
 // applies it.
 export const catalogueDir = ".agents/catalogue";
 const version = "0.4.0";
@@ -2995,7 +2995,7 @@ export const expandLifecyclePath = (
 ) =>
   value.replaceAll("{homeDir}", home).replaceAll(
     "{chezmoiSourceDir}",
-    `${repoRoot}/home`,
+    `${repoRoot}/chezmoi/src`,
   );
 // A registered plugin names the package bare, with a version or dist-tag, or
 // as a local path; only the first two count as the package being registered.
@@ -3180,7 +3180,7 @@ const collectSkills = Effect.fn(function* (
   const lifecycle = yield* readYaml(
     LifecycleDefaults,
     repoRoot,
-    "home/.chezmoidata/skill-lifecycle.yaml",
+    "chezmoi/src/.chezmoidata/skill-lifecycle.yaml",
   );
   const store = `${home}/.local/share/dotfiles/skills`;
   const items: ExportItem[] = [];
@@ -3276,7 +3276,7 @@ const collectSkills = Effect.fn(function* (
 const collectRules = Effect.fn(function* (repoRoot: string, home: string) {
   const fs = yield* FileSystem;
   const names = (yield* fs.readDirectory(
-    `${repoRoot}/home/dot_agents/exact_rules`,
+    `${repoRoot}/chezmoi/src/dot_agents/exact_rules`,
   )).filter((name) => name.endsWith(".md")).toSorted();
   const items: ExportItem[] = [];
   const verifyTargets: string[] = [];
@@ -3815,8 +3815,8 @@ if (import.meta.main) {
 }
 
 // === Tests ================================================================
-// deno test --config deno.json home/private_dot_local/bin/executable_df-skills
-// deno test --config deno.json --allow-read=. --allow-run=chezmoi home/private_dot_local/bin/executable_df-skills
+// deno test --config deno.json chezmoi/src/private_dot_local/bin/executable_df-skills
+// deno test --config deno.json --allow-read=. --allow-run=chezmoi chezmoi/src/private_dot_local/bin/executable_df-skills
 
 import { strict as assert } from "node:assert";
 import { Fiber, Option, Sink } from "npm:effect@4.1.7";
@@ -5409,9 +5409,9 @@ Deno.test("reference status states remain independent", () => {
   ]);
 });
 
-const architectureRepoRoot = new URL("../../../", import.meta.url);
+const architectureRepoRoot = new URL("../../../../", import.meta.url);
 // deno-fmt-ignore
-const architectureCatalogPath = new URL("home/.chezmoidata/skill-lifecycle.yaml", architectureRepoRoot), architectureReceiptPath = new URL("home/private_dot_local/share/dotfiles/skills/private_dot_inputs/private_dot_receipts/private_lochy:coding:architecture.json.tmpl", architectureRepoRoot);
+const architectureCatalogPath = new URL("chezmoi/src/.chezmoidata/skill-lifecycle.yaml", architectureRepoRoot), architectureReceiptPath = new URL("chezmoi/src/private_dot_local/share/dotfiles/skills/private_dot_inputs/private_dot_receipts/private_lochy:coding:architecture.json.tmpl", architectureRepoRoot);
 // deno-fmt-ignore
 const architectureIntegration = [architectureCatalogPath, architectureReceiptPath].every((path) => Deno.permissions.querySync({ name: "read", path }).state === "granted") && Deno.permissions.querySync({ name: "run", command: "chezmoi" }).state === "granted";
 // deno-fmt-ignore
@@ -5493,7 +5493,7 @@ Deno.test("export expands lifecycle path placeholders and normalises file modes"
   );
   assert.equal(
     expandLifecyclePath("{chezmoiSourceDir}/x", "/home/u", "/repo"),
-    "/repo/home/x",
+    "/repo/chezmoi/src/x",
   );
   assert.equal(exportMode(0o600), "0644");
   assert.equal(exportMode(0o700), "0755");
@@ -5508,7 +5508,7 @@ Deno.test({
     const read = (relative: string) =>
       Deno.readTextFile(new URL(relative, architectureRepoRoot));
     const lifecycle = Schema.decodeUnknownSync(LifecycleDefaults)(
-      parseYaml(await read("home/.chezmoidata/skill-lifecycle.yaml")),
+      parseYaml(await read("chezmoi/src/.chezmoidata/skill-lifecycle.yaml")),
     );
     const declared = Schema.decodeUnknownSync(CatalogueProviders)(
       parseYaml(await read(`${catalogueDir}/providers.yaml`)),

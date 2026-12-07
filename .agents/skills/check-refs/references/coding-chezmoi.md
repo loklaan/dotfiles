@@ -15,7 +15,7 @@ The skill lives at `.agents/skills/coding-chezmoi/` with reference files in
 **Source:** `references/codebase-structure.md`, "Custom Data Variables" section.
 
 **Procedure:**
-1. Read `home/.chezmoi.toml.tmpl` and extract all keys under `[data]`.
+1. Read `chezmoi/src/.chezmoi.toml.tmpl` and extract all keys under `[data]`.
 2. Read the code block in the "Custom Data Variables" section.
 3. Report any variables present in the toml but missing from the docs, or
    listed in the docs but no longer in the toml.
@@ -27,7 +27,7 @@ The skill lives at `.agents/skills/coding-chezmoi/` with reference files in
 **Source:** `references/chezmoi-framework.md`, "`.chezmoitemplates/`" section.
 
 **Procedure:**
-1. Glob `home/.chezmoitemplates/*` (excluding dotfiles).
+1. Glob `chezmoi/src/.chezmoitemplates/*` (excluding dotfiles).
 2. Extract filenames from the tree diagram.
 3. Report any files on disk but missing from the diagram, or listed in the
    diagram but no longer on disk.
@@ -39,7 +39,7 @@ The skill lives at `.agents/skills/coding-chezmoi/` with reference files in
 **Source:** `references/chezmoi-framework.md`, lifecycle scripts section.
 
 **Procedure:**
-1. Glob `home/.chezmoiscripts/run_*`.
+1. Glob `chezmoi/src/.chezmoiscripts/run_*`.
 2. Extract filenames from example code blocks.
 3. Report any example filenames that don't match an actual script on disk.
    (Not all scripts need to appear in examples — only verify that cited names
@@ -52,7 +52,7 @@ The skill lives at `.agents/skills/coding-chezmoi/` with reference files in
 **Source:** `references/coding-patterns.md`, "Bitwarden Secrets Guard" section.
 
 **Procedure:**
-1. Grep `home/` (templates, including extensionless `modify_*` files) for
+1. Grep `chezmoi/src/` (templates, including extensionless `modify_*` files) for
    `bws-get-or-empty`. Every template that resolves a secret must go through
    this soft-fail wrapper.
 2. At each template usage site, verify the documented guard pattern:
@@ -61,7 +61,7 @@ The skill lives at `.agents/skills/coding-chezmoi/` with reference files in
    `output $bwsGet <secret-id> .bwsTokenPath | trim` — the token-file PATH is
    passed, never the token value.
 3. Flag any use of a `bwsId*` variable outside such a wrapper call (other than
-   its definition in `home/.chezmoi.toml.tmpl`), and any legacy
+   its definition in `chezmoi/src/.chezmoi.toml.tmpl`), and any legacy
    `bitwardenSecrets` call.
 4. Shell scripts that call the wrapper directly must also pass the token-file
    path as the second argument.
@@ -82,13 +82,13 @@ The skill lives at `.agents/skills/coding-chezmoi/` with reference files in
 
 ### 6. Skill runtime cutover
 
-**Sources:** `home/.chezmoidata/runtime-tiers.yaml`, skill hooks,
-`home/private_dot_local/bin/executable_df-setup.tmpl`, `readme.md`, and
+**Sources:** `chezmoi/src/.chezmoidata/runtime-tiers.yaml`, skill hooks,
+`chezmoi/src/private_dot_local/bin/executable_df-setup.tmpl`, `readme.md`, and
 `.agents/resources/system-model.md`.
 
 **Procedure:**
 1. Verify the runtime-tier manifest contains exactly one Deno skill-management
-   runnable: `home/private_dot_local/bin/executable_df-skills`.
+   runnable: `chezmoi/src/private_dot_local/bin/executable_df-skills`.
 2. Verify no sibling TypeScript module tree or second skill-management
    executable exists outside that single source file.
 3. Verify the reconcile hook, package/observe hook, doctor actions, README, and

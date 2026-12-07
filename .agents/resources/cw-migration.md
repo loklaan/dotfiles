@@ -1,7 +1,7 @@
 # `cw migrate` Runbook
 
 Run on the **destination**; it pulls from a prompted SSH host (`coder.<workspace>`
-or `user@<host>`). Implementation: [executable_cw](../../home/private_dot_local/bin/executable_cw).
+or `user@<host>`). Implementation: [executable_cw](../../chezmoi/src/private_dot_local/bin/executable_cw).
 
 ```bash
 cw migrate
@@ -62,7 +62,7 @@ mode is a complete backup; archive extraction/deletion is never automatic.
 Use `cw migrate --help`, not a real migration. From the repo root:
 
 ```bash
-deno test -A --filter migrate home/private_dot_local/bin/executable_cw
+deno test -A --filter migrate chezmoi/src/private_dot_local/bin/executable_cw
 ```
 
 These tests inject filesystem/process implementations; no live transfers.

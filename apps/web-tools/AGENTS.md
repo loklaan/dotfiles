@@ -230,9 +230,9 @@ The host batch path (`runRequest`) calls `fetchMany`, so a batch fans out under 
 
 ## Configuration
 
-Chezmoi renders `~/.config/dotfiles/web-tools.json` from `home/.chezmoidata/webtools.yaml`. The file holds identifiers and paths only. It never holds the key value. Environment variables (`WEBTOOLS_*`, `EXA_API_KEY`) override the file.
+Chezmoi renders `~/.config/dotfiles/web-tools.json` from `chezmoi/src/.chezmoidata/webtools.yaml`. The file holds identifiers and paths only. It never holds the key value. Environment variables (`WEBTOOLS_*`, `EXA_API_KEY`) override the file.
 
-Set extraction models for each machine profile in `home/.chezmoidata/webtools.yaml`:
+Set extraction models for each machine profile in `chezmoi/src/.chezmoidata/webtools.yaml`:
 
 ```yaml
 webtools:

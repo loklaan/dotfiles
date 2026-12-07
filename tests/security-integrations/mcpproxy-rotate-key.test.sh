@@ -35,8 +35,8 @@ file_mode() {
 prepare_home() {
   local home="$1"
   mkdir -p "$home/.local/lib" "$home/.mcpproxy" "$home/shims"
-  cp "$REPO/home/private_dot_local/lib/bash-logging.sh" "$home/.local/lib/"
-  cp "$REPO/home/private_dot_local/lib/term-colour.sh" "$home/.local/lib/"
+  cp "$REPO/chezmoi/src/private_dot_local/lib/bash-logging.sh" "$home/.local/lib/"
+  cp "$REPO/chezmoi/src/private_dot_local/lib/term-colour.sh" "$home/.local/lib/"
   jq -n --arg key 'old-rotation-test-key' '{
     listen: "127.0.0.1:18321",
     api_key: $key,
@@ -98,7 +98,7 @@ rotate() {
   local home="$1"
   shift
   env HOME="$home" PATH="$home/shims:$SCRIPT_PATH" \
-    bash "$REPO/home/private_dot_local/bin/executable_df-mcpproxy-rotate-key" "$@"
+    bash "$REPO/chezmoi/src/private_dot_local/bin/executable_df-mcpproxy-rotate-key" "$@"
 }
 
 key_of() {

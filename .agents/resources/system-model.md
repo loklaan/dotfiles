@@ -217,7 +217,7 @@ The repository currently maps the model to mechanisms as follows:
 
 | Concept | Current mechanism |
 |---|---|
-| Source model | Chezmoi source state under `home/` |
+| Source model | Chezmoi source state under `chezmoi/src/` |
 | Projection directives | Chezmoi source-state attributes and special filenames |
 | Projection context | Chezmoi data, prompts, built-in machine facts, and availability of external tools and credentials |
 | Resolution | Go templates and shared template fragments |

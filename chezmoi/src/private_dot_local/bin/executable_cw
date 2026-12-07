@@ -27,7 +27,7 @@ import { Argument, CliConfig, Command, Flag } from "npm:effect@4.1.7/cli";
 import { ChildProcess, ChildProcessSpawner } from "npm:effect@4.1.7/process";
 
 // Shared dotfiles log renderer. At runtime this resolves from ~/.local/bin to
-// ~/.local/lib (chezmoi: home/private_dot_local/lib/df-log.ts).
+// ~/.local/lib (chezmoi: chezmoi/src/private_dot_local/lib/df-log.ts).
 import { error, info, warning } from "../lib/df-log.ts";
 
 const fatal = (msg: string): never => {
@@ -2371,7 +2371,7 @@ if (import.meta.main) {
 
 // ============================================================================
 // Tests — pure/mocked. Must pass offline:
-//   deno test home/private_dot_local/bin/executable_cw
+//   deno test chezmoi/src/private_dot_local/bin/executable_cw
 // ============================================================================
 
 const assertEq = <T>(actual: T, expected: T): void => {

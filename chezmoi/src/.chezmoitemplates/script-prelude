@@ -1,4 +1,4 @@
-{{- /* Shared prelude for home/.chezmoiscripts. The data is the script's log
+{{- /* Shared prelude for chezmoi/src/.chezmoiscripts. The data is the script's log
        topic (a string): {{ includeTemplate "script-prelude" "topic" }}.
        The shebang stays literal on the script's first line (df-lint-runtimes
        reads line 1); include this right after it. */ -}}

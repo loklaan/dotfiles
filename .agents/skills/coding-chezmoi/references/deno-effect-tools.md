@@ -64,8 +64,8 @@ For the Effect v4 deep dive (module docs, migration guides, annotated examples):
   process-group management. `df-effect-v4-reference` is also exempt: it
   relaunches itself with per-operation grants, so its narrow first-stage grant
   is the design.
-- Deno version: **2.9.8** (pinned in `home/private_dot_config/mise/config.toml`
-  and its `mise.lock`)
+- Deno version: **2.9.8** (pinned in
+  `chezmoi/src/private_dot_config/mise/config.toml` and its `mise.lock`)
 - Minimal grants: only add permissions the tool actually uses
 
 ---
@@ -134,7 +134,7 @@ below) and `tsconfig.json` (editor shim for TS servers that do not read Deno
 config). These are the single control plane — the files you edit, and what
 drives the IDE when the repo is opened at root.
 
-The runtime copies in `home/private_dot_local/bin/` are chezmoi `.tmpl`
+The runtime copies in `chezmoi/src/private_dot_local/bin/` are chezmoi `.tmpl`
 re-projections of those root files, deploying to `~/.local/bin/`:
 
 - `deno.json.tmpl` projects the root `deno.json`'s `compilerOptions` **and** its
@@ -143,8 +143,8 @@ re-projections of those root files, deploying to `~/.local/bin/`:
   hard-error trying to resolve the member path.
 - `tsconfig.json.tmpl` `include "../tsconfig.json"` verbatim.
 
-`include` reaches the repo root via `../` because the chezmoi source root is
-`home/` (set by `.chezmoiroot`), one level below the repo root where the
+`include` reaches the repo root via `../../` because the chezmoi source root is
+`chezmoi/src/` (set by `.chezmoiroot`), two levels below the repo root where the
 canonical files live. Do **not** add `nodeModulesDir` (we keep the
 no-`node_modules` convention). Do **not** edit the member `.tmpl` outputs or the
 deployed `~/.local/bin/*` files directly — change the root canonical files only.
@@ -217,11 +217,11 @@ three-part act.
    **only** `npm:` specifiers (`perl -pi` works on macOS and Linux alike):
    ```bash
    # in zsh, unquoted $(...) does NOT word-split — pipe into a read loop:
-   grep -rlE 'npm:(effect|@effect/platform-node)@<old>' home/ .agents/ |
+   grep -rlE 'npm:(effect|@effect/platform-node)@<old>' chezmoi/src/ .agents/ |
      while IFS= read -r f; do
        perl -pi -e 's#(npm:(?:effect|\@effect/platform-node))\@\Q<old>\E(?=[/"`])#$1\@<new>#g' "$f"
      done
-   grep -rnF '<old>' home/ .agents/   # every remaining hit is a claim or a record
+   grep -rnF '<old>' chezmoi/src/ .agents/   # every remaining hit is a claim or a record
    ```
    Review each remaining hit by hand. A `verified against effect@<old>` comment
    or a "verified for Effect `<old>`" claim moves only after the checks below
@@ -256,7 +256,7 @@ three-part act.
    exclude `transcribe` (it runs `--no-lock` by design — see the exemption
    above):
    ```bash
-   grep -rhoE '(npm:|jsr:)[^"]+' home/private_dot_local/bin/ home/private_dot_local/lib/ | sort -u
+   grep -rhoE '(npm:|jsr:)[^"]+' chezmoi/src/private_dot_local/bin/ chezmoi/src/private_dot_local/lib/ | sort -u
    ```
 
 **What the `4.1.7` bump moved under these tools** (all caught by running code,
@@ -294,7 +294,7 @@ upstream source archive by commit, so its four constants move together:
    root=$(cd "$(mktemp -d)" && pwd -P)/reference
    EFFECT_V4_REFERENCE_ROOT=$root deno run --no-prompt \
      --allow-env=HOME,MISE_DATA_DIR,EFFECT_V4_REFERENCE_ROOT,DF_EFFECT_V4_OPERATION \
-     --allow-run=deno home/private_dot_local/bin/executable_df-effect-v4-reference install
+     --allow-run=deno chezmoi/src/private_dot_local/bin/executable_df-effect-v4-reference install
    jq -r .contentDigest "$root/current/.effect-v4-reference.json"
    ```
    Run the same command with `remove` to clean up.
@@ -308,8 +308,8 @@ Verify the bump landed before trusting it — typecheck every tool, then run the
 in-file tests, both of which must be clean with the frozen lock in place:
 
 ```bash
-deno check --config deno.json home/private_dot_local/bin/executable_<tool>
-deno test  --config deno.json home/private_dot_local/bin/executable_<tool>   # zero flags
+deno check --config deno.json chezmoi/src/private_dot_local/bin/executable_<tool>
+deno test  --config deno.json chezmoi/src/private_dot_local/bin/executable_<tool>   # zero flags
 ```
 
 Zero Deno permission flags prove that test code needs no runtime capabilities;
@@ -320,11 +320,11 @@ permission-free:
 ```bash
 # macOS
 sandbox-exec -p '(version 1) (deny network*) (allow default)' \
-  deno test --config deno.json home/private_dot_local/bin/executable_<tool>
+  deno test --config deno.json chezmoi/src/private_dot_local/bin/executable_<tool>
 
 # Linux (util-linux; requires unprivileged user namespaces)
 unshare --user --map-root-user --net \
-  deno test --config deno.json home/private_dot_local/bin/executable_<tool>
+  deno test --config deno.json chezmoi/src/private_dot_local/bin/executable_<tool>
 ```
 
 Both commands deny network access before Deno resolves the module graph. A warm
@@ -338,7 +338,7 @@ imports still resolve:
 
 ```bash
 mkdir -p /tmp/chk/bin /tmp/chk/lib
-cp home/private_dot_local/lib/*.ts /tmp/chk/lib/
+cp chezmoi/src/private_dot_local/lib/*.ts /tmp/chk/lib/
 cp deno.json deno.lock /tmp/chk/
 chezmoi cat ~/.local/bin/df-setup > /tmp/chk/bin/df-setup
 deno check --config /tmp/chk/deno.json /tmp/chk/bin/df-setup
@@ -608,10 +608,11 @@ find and remove that import instead of widening the grant.
 own flags, including `--include-local`, `--filter`, `--parallel`, and
 `--dry-run`, then captures the delegated command tail with
 `Argument.String("mise-task").pipe(Argument.variadic())` in `fleetTaskArgs`
-(`home/private_dot_local/bin/executable_cw`). It passes that tail unchanged to
-the child through `runChild("mise", ["run", task, ...args], ...)`. This keeps
-the wrapper's options discoverable while allowing the child command's arguments
-to evolve independently. No tool is exempt from declaring its own surface.
+(`chezmoi/src/private_dot_local/bin/executable_cw`). It passes that tail
+unchanged to the child through `runChild("mise", ["run", task, ...args], ...)`.
+This keeps the wrapper's options discoverable while allowing the child command's
+arguments to evolve independently. No tool is exempt from declaring its own
+surface.
 
 ---
 
@@ -690,11 +691,11 @@ const myCommand = Command.make("my-tool", { repoRoot: repoRootFlag }, (
 - Failure is a typed `SourceRootError`, never a silent cwd fallback.
 
 **`chezmoi source-path` is NOT the repo root.** `.chezmoiroot` sets the chezmoi
-source dir to `<repo>/home`, so `source-path` returns the `home/` subdirectory.
+source dir to `<repo>/chezmoi/src`, so `source-path` returns that subdirectory.
 Repo-relative paths in these tools are written from the repo root
-(`home/.chezmoidata/runtime-tiers.yaml`), which is why the resolver asks git for
-the work-tree top level of the source dir. Do NOT "simplify" it back to
-`chezmoi source-path` — every path would gain a phantom `home/`.
+(`chezmoi/src/.chezmoidata/runtime-tiers.yaml`), which is why the resolver asks
+git for the work-tree top level of the source dir. Do NOT "simplify" it back to
+`chezmoi source-path` — every path would gain a phantom `chezmoi/src/` segment.
 
 Verify with the only test that matters:
 
@@ -975,22 +976,22 @@ Rules:
 
 ## 7. Mise Lint Convention
 
-The runtime-tier manifest (`home/.chezmoidata/runtime-tiers.yaml`) is the source
-of truth for runnable files. `executable_df-lint-runtimes` is its only parser,
-so `.mise.toml` has no second YAML implementation and no PyYAML dependency. Its
-`list-deno` subcommand prints the manifest's Deno runnable paths as a
-space-separated list for the format and lint commands.
+The runtime-tier manifest (`chezmoi/src/.chezmoidata/runtime-tiers.yaml`) is the
+source of truth for runnable files. `executable_df-lint-runtimes` is its only
+parser, so `.mise.toml` has no second YAML implementation and no PyYAML
+dependency. Its `list-deno` subcommand prints the manifest's Deno runnable paths
+as a space-separated list for the format and lint commands.
 
 ```toml
 # .mise.toml
 [tasks."lint:runtimes"]
 description = "Check every runnable is in the runtime-tier manifest with matching lang"
-run = "deno run -q --no-prompt --allow-read --allow-env --allow-run home/private_dot_local/bin/executable_df-lint-runtimes"
+run = "deno run -q --no-prompt --allow-read --allow-env --allow-run chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes"
 
 [tasks."lint:list-deno"]
 description = "Print the manifest's deno runnables (space-separated)"
 hide = true
-run = "deno run -q --no-prompt --allow-read --allow-env --allow-run home/private_dot_local/bin/executable_df-lint-runtimes list-deno"
+run = "deno run -q --no-prompt --allow-read --allow-env --allow-run chezmoi/src/private_dot_local/bin/executable_df-lint-runtimes list-deno"
 
 [tasks."lint:tmpl"]
 description = "Type-check and lint the templated deno tools via a chezmoi render"
@@ -999,7 +1000,7 @@ set -eu
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/lib"
-cp home/private_dot_local/lib/*.ts "$tmp/lib/"
+cp chezmoi/src/private_dot_local/lib/*.ts "$tmp/lib/"
 cp deno.json deno.lock "$tmp/"
 for src in $(mise run lint:list-deno); do
   case "$src" in
@@ -1208,9 +1209,9 @@ NOT a reason to stay bash — `stdio: inherit` + detached hand-over covers it.
 
 ## 11. Chezmoi Source Path
 
-Tools live at `home/private_dot_local/bin/executable_<name>` in the chezmoi
-source and deploy to `~/.local/bin/<name>`. The `executable_` prefix sets the
-execute bit.
+Tools live at `chezmoi/src/private_dot_local/bin/executable_<name>` in the
+chezmoi source and deploy to `~/.local/bin/<name>`. The `executable_` prefix
+sets the execute bit.
 
 **Never write to `~/.local/bin/` directly** — always edit the chezmoi source
 file. Use `chezmoi source-path ~/.local/bin/<name>` to find the source path.

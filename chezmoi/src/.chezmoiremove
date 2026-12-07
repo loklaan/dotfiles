@@ -3,7 +3,7 @@
      disk, so a removed script lingers in $HOME on every machine forever.
 
      Claude Code session tracking was removed along with its hooks (see
-     $deadPathSubstrings in home/dot_claude/modify_settings.json, which prunes
+     $deadPathSubstrings in chezmoi/src/dot_claude/modify_settings.json, which prunes
      the matching hook entries). Keep these lines for one release cycle after
      every machine has applied, then delete them. */}}
 .local/lib/tmux-resurrect-code-agents/track.sh
@@ -43,7 +43,7 @@
        replaces the directory when it writes the symlink. */}}
 .config/opencode/tui-plugins/changed-files.tsx
 {{- /* OMO config moved to the unified ~/.omo/omo.jsonc (rendered by
-       home/dot_omo/modify_omo.jsonc). These are the orphaned legacy config,
+       chezmoi/src/dot_omo/modify_omo.jsonc). These are the orphaned legacy config,
        its migration ledger, and the backup directories OMO's own
        config-unification migration left behind. Replaces the deleted
        run_once_after_install-069-cleanup-legacy-omo-config.sh. */}}

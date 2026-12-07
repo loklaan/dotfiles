@@ -51,7 +51,7 @@ collapses from `/opt/homebrew/bin/zsh` to `/bin/zsh`, and every other
 ## The Guard
 
 `_chezmoi_preflight_path_sanity` in
-`home/private_dot_local/lib/chezmoi-preflight.sh` aborts any apply whose `PATH`
+`chezmoi/src/private_dot_local/lib/chezmoi-preflight.sh` aborts any apply whose `PATH`
 contains none of the provisioned dirs under `$HOME`. It self-disables during
 bootstrap, and `CHEZMOI_ALLOW_DEGRADED_PATH=1` overrides it deliberately.
 

@@ -1,6 +1,6 @@
 # Tests
 
-Repo-level tests. Deliberately **not** under `home/` — anything there is a
+Repo-level tests. Deliberately **not** under `chezmoi/src/` — anything there is a
 chezmoi source file and would be deployed to every machine.
 
 Run everything:
@@ -16,7 +16,7 @@ zsh tests/terminal-restore.test.zsh
 (for test in tests/security-integrations/*.test.sh; do
   bash "$test" || exit
 done)
-deno test -A --no-check home/private_dot_local/bin/executable_cw
+deno test -A --no-check chezmoi/src/private_dot_local/bin/executable_cw
 ```
 
 ## Security integrations
@@ -44,7 +44,7 @@ error causes and explicit tar consent using injected filesystem/process
 implementations. They do not migrate real state. Run just these cases with:
 
 ```bash
-deno test -A --filter migrate home/private_dot_local/bin/executable_cw
+deno test -A --filter migrate chezmoi/src/private_dot_local/bin/executable_cw
 ```
 
 ## MCP catalogue
@@ -76,7 +76,7 @@ revision.
 ## Terminal restore
 
 `terminal-restore.test.zsh` guards the precmd hook in
-`home/private_dot_config/private_zsh/init/terminal-restore.zsh`. It checks
+`chezmoi/src/private_dot_config/private_zsh/init/terminal-restore.zsh`. It checks
 which command lines trigger a restore (cw only when it attaches a terminal),
 then runs the hook in panes of a private tmux server. A restore after a clean
 exit must not move the cursor, even when an earlier full-screen app left a
@@ -90,7 +90,7 @@ One-shot ssh commands (a remote command without `-t`) stay quiet.
 
 Three layers guarding the per-pane code-agent session state described by the
 `LIVENESS CONTRACT` block in
-`home/private_dot_local/lib/tmux-resurrect-code-agents/state-dir.sh`.
+`chezmoi/src/private_dot_local/lib/tmux-resurrect-code-agents/state-dir.sh`.
 
 | File | Layer | Covers |
 |---|---|---|
@@ -110,7 +110,7 @@ OpenCode's `node_modules` and add the `@opencode/plugin` types:
 ```bash
 T=$(mktemp -d)
 ln -s ~/Library/Caches/opencode/node_modules "$T/node_modules"   # ~/.cache on Linux
-cp home/private_dot_config/opencode/plugins/tmux-resurrect.ts "$T/plugin.ts"
+cp chezmoi/src/private_dot_config/opencode/plugins/tmux-resurrect.ts "$T/plugin.ts"
 cat > "$T/tsconfig.json" <<'JSON'
 {"compilerOptions":{"strict":true,"noEmit":true,"module":"esnext","target":"esnext",
   "moduleResolution":"bundler","types":["node"],"skipLibCheck":true},"include":["plugin.ts"]}
@@ -143,7 +143,7 @@ It skips itself when `opencode` is not on `PATH`.
 older revision to prove it fails there:
 
 ```bash
-git show <ref>:home/private_dot_config/opencode/plugins/tmux-resurrect.ts > /tmp/old.ts
+git show <ref>:chezmoi/src/private_dot_config/opencode/plugins/tmux-resurrect.ts > /tmp/old.ts
 TCSA_PLUGIN=/tmp/old.ts deno test -A --no-check tests/tmux-resurrect-code-agents/plugin.test.ts
 ```
 

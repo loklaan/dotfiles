@@ -831,7 +831,7 @@ if (import.meta.main) {
 
 // ===========================================================================
 // Tests — pure logic only. Must pass OFFLINE with ZERO permission flags:
-//   deno test home/private_dot_local/bin/executable_df-agent-state
+//   deno test chezmoi/src/private_dot_local/bin/executable_df-agent-state
 // ===========================================================================
 
 const LIVE_START = "Sat Aug 29 10:00:00 2026";

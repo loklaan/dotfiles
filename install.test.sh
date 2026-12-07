@@ -9,7 +9,7 @@ TMPDIR="${TMPDIR%/}"
 
 # Source shared logging library for color_printf
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${SCRIPT_DIR}/home/private_dot_local/lib/bash-logging.sh"
+source "${SCRIPT_DIR}/chezmoi/src/private_dot_local/lib/bash-logging.sh"
 
 TIMESTAMP=$(date +"%Y-%m-%d %H:%M:%S")
 readonly LOG_FILE="${TMPDIR}/$(basename "$0").$(date +"%Y%m%d_%H%M%S").log"

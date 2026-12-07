@@ -45,7 +45,7 @@ render_script() {
   # script's whole point is sourcing bash-logging.sh from there rather than
   # from the fixture HOME's (nonexistent) ~/.local/lib.
   chezmoi execute-template -S "$REPO/home" \
-    --file "$REPO/home/.chezmoiscripts/run_before_install-056-generate-mcpproxy-api-key.sh.tmpl" > "$output"
+    --file "$REPO/chezmoi/src/.chezmoiscripts/run_before_install-056-generate-mcpproxy-api-key.sh.tmpl" > "$output"
   chmod 755 "$output"
 }
 
@@ -74,7 +74,7 @@ wait_for_file() {
   return 1
 }
 
-SOURCE="$REPO/home/.chezmoiscripts/run_before_install-056-generate-mcpproxy-api-key.sh.tmpl"
+SOURCE="$REPO/chezmoi/src/.chezmoiscripts/run_before_install-056-generate-mcpproxy-api-key.sh.tmpl"
 RENDERED="$ROOT/generate-key.sh"
 render_script "$RENDERED"
 

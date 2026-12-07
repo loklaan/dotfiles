@@ -45,7 +45,7 @@ If new patterns ever require a static inventory, prefer:
 ## OpenCode
 
 One binary: OpenCode 2, installed by mise (`opencode = "2"` in
-`home/private_dot_config/mise/config.toml`, exact build in `mise.lock`). There is
+`chezmoi/src/private_dot_config/mise/config.toml`, exact build in `mise.lock`). There is
 no second config directory, database override, or wrapper.
 
 - Config: `~/.config/opencode/` — `opencode.json` (native V2 shape, rendered by
@@ -80,7 +80,7 @@ copy under `~/.cache/opencode/npm/`; changing the pin is what triggers a fresh
 install on the next launch. Bump all occurrences together:
 
 ```bash
-rg -n 'oh-my-opencode-slim@' home/private_dot_config/opencode
+rg -n 'oh-my-opencode-slim@' chezmoi/src/private_dot_config/opencode
 ```
 
 Local plugins are chezmoi-managed files under
@@ -90,17 +90,17 @@ Local plugins are chezmoi-managed files under
 
 | Path | Purpose |
 |---|---|
-| `home/private_dot_config/mise/config.toml` + `mise.lock` | Installs Pitchfork, OpenCode, and Linux-only (`os = ["linux"]`) services, from the committed lock |
-| `home/private_dot_config/pitchfork/config.toml.tmpl` | Defines `df-skulk` (every machine), `df-opencode-serve` when `openCodeServer`, and `df-mcpproxy` when its gate is enabled |
-| `home/private_dot_local/bin/executable_df-{opencode,mcpproxy,skulk}-serve` | Stable daemon `run` commands; read `~/.config/dotfiles/{opencode,mcpproxy,skulk}-serve.env` |
-| `home/private_dot_local/bin/executable_df-opencode-pair` | `opencode pair` with the machine's public URL |
-| `home/private_dot_config/private_dotfiles/{opencode,mcpproxy,skulk}-serve.env.tmpl` | Daemon settings (bind, port, flags); Pitchfork watches them and restarts the daemon on change |
-| `home/.chezmoiscripts/run_onchange_after_install-056-pitchfork-daemons.sh.tmpl` | On config/gate change: `pitchfork boot enable`, start enabled daemons, stop disabled ones |
-| `home/.chezmoiscripts/run_once_after_install-055-retire-legacy-daemons.sh.tmpl` | One-time teardown of launchd/systemd units Pitchfork and MCPProxy.app replaced; moves running daemons onto the wrappers |
-| `home/.chezmoiscripts/run_once_after_install-072-retire-opencode1-daemon.sh.tmpl` | Cutover: stops the retired V1/`opencode2` daemons and restarts `df-opencode-serve` on the mise-managed V2 binary |
-| `home/.chezmoiscripts/run_onchange_after_install-073-opencode-db-merge.sh.tmpl` + `home/private_dot_local/bin/executable_df-opencode-migrate` | Consolidates `opencode2.db` and the pre-1.2 JSON `storage/` sessions into the unified database: snapshot, convert, parents-first import, verify, archive |
-| `home/private_dot_local/lib/pitchfork-lifecycle.sh` | Shared Pitchfork lifecycle helpers |
-| `home/private_dot_local/bin/executable_cw` | Coder workspace CLI: `cw connect`, `cw fleet`, and `cw migrate` |
+| `chezmoi/src/private_dot_config/mise/config.toml` + `mise.lock` | Installs Pitchfork, OpenCode, and Linux-only (`os = ["linux"]`) services, from the committed lock |
+| `chezmoi/src/private_dot_config/pitchfork/config.toml.tmpl` | Defines `df-skulk` (every machine), `df-opencode-serve` when `openCodeServer`, and `df-mcpproxy` when its gate is enabled |
+| `chezmoi/src/private_dot_local/bin/executable_df-{opencode,mcpproxy,skulk}-serve` | Stable daemon `run` commands; read `~/.config/dotfiles/{opencode,mcpproxy,skulk}-serve.env` |
+| `chezmoi/src/private_dot_local/bin/executable_df-opencode-pair` | `opencode pair` with the machine's public URL |
+| `chezmoi/src/private_dot_config/private_dotfiles/{opencode,mcpproxy,skulk}-serve.env.tmpl` | Daemon settings (bind, port, flags); Pitchfork watches them and restarts the daemon on change |
+| `chezmoi/src/.chezmoiscripts/run_onchange_after_install-056-pitchfork-daemons.sh.tmpl` | On config/gate change: `pitchfork boot enable`, start enabled daemons, stop disabled ones |
+| `chezmoi/src/.chezmoiscripts/run_once_after_install-055-retire-legacy-daemons.sh.tmpl` | One-time teardown of launchd/systemd units Pitchfork and MCPProxy.app replaced; moves running daemons onto the wrappers |
+| `chezmoi/src/.chezmoiscripts/run_once_after_install-072-retire-opencode1-daemon.sh.tmpl` | Cutover: stops the retired V1/`opencode2` daemons and restarts `df-opencode-serve` on the mise-managed V2 binary |
+| `chezmoi/src/.chezmoiscripts/run_onchange_after_install-073-opencode-db-merge.sh.tmpl` + `chezmoi/src/private_dot_local/bin/executable_df-opencode-migrate` | Consolidates `opencode2.db` and the pre-1.2 JSON `storage/` sessions into the unified database: snapshot, convert, parents-first import, verify, archive |
+| `chezmoi/src/private_dot_local/lib/pitchfork-lifecycle.sh` | Shared Pitchfork lifecycle helpers |
+| `chezmoi/src/private_dot_local/bin/executable_cw` | Coder workspace CLI: `cw connect`, `cw fleet`, and `cw migrate` |
 
 ## Operating Runbook
 
@@ -143,7 +143,7 @@ Running boxes converge immediately through the manual fleet update. Stopped boxe
 
 **On-boot non-interactivity is load-bearing.** `coder dotfiles` runs `install.sh` with no controlling TTY. Two invariants keep that path from wedging:
 
-1. `chezmoi init` must NOT pass `--data=false`, which hides cached `[data]` and forces every `promptStringOnce` or `promptBoolOnce` to fall through to an interactive prompt. It MUST pass `--no-tty`, so a genuinely missing prompt fails fast in the boot log instead of hanging on `/dev/tty`. Every prompt declared in `home/.chezmoi.toml.tmpl` MUST have an exact-text-matching `--promptString` or `--promptBool` seed in `install.sh`.
+1. `chezmoi init` must NOT pass `--data=false`, which hides cached `[data]` and forces every `promptStringOnce` or `promptBoolOnce` to fall through to an interactive prompt. It MUST pass `--no-tty`, so a genuinely missing prompt fails fast in the boot log instead of hanging on `/dev/tty`. Every prompt declared in `chezmoi/src/.chezmoi.toml.tmpl` MUST have an exact-text-matching `--promptString` or `--promptBool` seed in `install.sh`.
 2. The source sync uses `git fetch origin main` plus `git reset --hard origin/main`, not a plain pull. A fast-forward-only pull aborts on a diverged clone, leaving the box pinned to a stale source. The hard reset self-heals on every boot.
 
 Pitchfork is installed on macOS and Linux. It manages `opencode serve` when `openCodeServer = true`, plus the Linux-gated `mcpproxy` daemon. The OpenCode server gate defaults to false.

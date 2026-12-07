@@ -1,6 +1,6 @@
 {{- /* Merged, condition-filtered MCP server catalogue, as a JSON object keyed by
      server name. It is the one merge point for MCP data (see the comment at
-     the top of home/.chezmoidata/mcpproxy.yaml).
+     the top of chezmoi/src/.chezmoidata/mcpproxy.yaml).
 
      Arguments (dict):
        data     the template root context (`.`)

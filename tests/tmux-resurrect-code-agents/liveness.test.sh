@@ -21,7 +21,7 @@
 
 set -uo pipefail
 
-LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../home/private_dot_local/lib/tmux-resurrect-code-agents" && pwd)"
+LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../chezmoi/src/private_dot_local/lib/tmux-resurrect-code-agents" && pwd)"
 PASS=0
 FAIL=0
 
@@ -29,7 +29,7 @@ ok() { PASS=$((PASS + 1)); printf '  ok    %s\n' "$1"; }
 no() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 check() { if [[ "$2" == "$3" ]]; then ok "$1"; else no "$1 (want '$3', got '$2')"; fi; }
 
-# shellcheck source=../../home/private_dot_local/lib/tmux-resurrect-code-agents/state-dir.sh
+# shellcheck source=../../chezmoi/src/private_dot_local/lib/tmux-resurrect-code-agents/state-dir.sh
 source "$LIB/state-dir.sh"
 
 ROOT="$(mktemp -d)"

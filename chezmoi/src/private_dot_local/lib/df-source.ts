@@ -5,9 +5,10 @@
 // the caller happens to be standing in the source tree. Anchoring reads on the
 // repo root instead makes them location-independent.
 //
-// ROOT vs SOURCE DIR: `.chezmoiroot` sets the chezmoi source dir to <repo>/home,
+// ROOT vs SOURCE DIR: `.chezmoiroot` sets the chezmoi source dir to
+// <repo>/chezmoi/src,
 // so `chezmoi source-path` is NOT the repo root. Repo-relative paths in these
-// tools are written from the repo root (`home/.chezmoidata/...`), so the source
+// tools are written from the repo root (`chezmoi/src/.chezmoidata/...`), so the source
 // dir is resolved first and then git is asked for its work-tree top level.
 //
 // PRECEDENCE: an explicit override (a `--repo-root` flag) beats

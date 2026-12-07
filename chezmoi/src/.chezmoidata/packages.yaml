@@ -1,5 +1,5 @@
 # Non-critical package install set, consumed by
-# home/private_dot_local/bin/executable_install-my-packages.tmpl.
+# chezmoi/src/private_dot_local/bin/executable_install-my-packages.tmpl.
 #
 # Lists are resolved at render time (install-my-packages is a chezmoi
 # template), so the rendered ~/.local/bin/install-my-packages stays

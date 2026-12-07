@@ -15,7 +15,7 @@ not a selective copy in the Effect skill tree and not an OpenCode Git cache.
 
 ## Check 1: provenance and ownership
 
-1. Read `home/private_dot_local/bin/executable_df-effect-v4-reference` and
+1. Read `chezmoi/src/private_dot_local/bin/executable_df-effect-v4-reference` and
    extract the version, commit, URL, and checksum constants.
 2. Confirm the Effect tag resolves to the same commit:
    `gh api repos/Effect-TS/effect/git/ref/tags/effect@4.1.7`.
@@ -43,7 +43,7 @@ OpenCode cache tree.
 
 ## Check 3: skill guidance
 
-Read `home/private_dot_local/share/dotfiles/skills/lochy:coding:effect-ts/SKILL.md` and
+Read `chezmoi/src/private_dot_local/share/dotfiles/skills/lochy:coding:effect-ts/SKILL.md` and
 `references/v4-patterns.md`. Require both to direct v4 work to `@effect-v4`,
 state the pinned version/commit, attach the alias root before naming relative
 files, compare it with the consuming project's resolved Effect version, and

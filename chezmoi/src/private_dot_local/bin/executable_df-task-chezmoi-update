@@ -366,7 +366,7 @@ if (import.meta.main) {
 
 // === Tests =================================================================
 // Run offline with ZERO permission flags:
-//   deno test home/private_dot_local/bin/executable_df-task-chezmoi-update
+//   deno test chezmoi/src/private_dot_local/bin/executable_df-task-chezmoi-update
 // The import.meta.main guard keeps the CLI (and the Node platform import) from
 // firing under test; these cover the pure resolvers — the TTY/env mode contract
 // inherited verbatim from the bash original, plus the branch + ff-only merge

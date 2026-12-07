@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 // actually catches the defects it claims to (see tests/README.md).
 const PLUGIN = Deno.env.get("TCSA_PLUGIN") ??
   new URL(
-    "../../home/private_dot_config/opencode/plugins/tmux-resurrect.ts",
+    "../../chezmoi/src/private_dot_config/opencode/plugins/tmux-resurrect.ts",
     import.meta.url,
   ).pathname;
 
