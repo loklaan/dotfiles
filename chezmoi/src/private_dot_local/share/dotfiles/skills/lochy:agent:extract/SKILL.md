@@ -16,22 +16,6 @@ Extract the readable conversation (user prompts and assistant responses) from a 
 
 ## Supported agents
 
-### Claude Code
-
-See [claude-code.md](references/claude-code.md) for JSONL format details, session lookup paths, and known quirks.
-
-**Extract a session:**
-
-```bash
-python3 scripts/cc-extract.py <session-uuid>
-```
-
-The script prints the output path to stdout. Read it to verify the result.
-
-**Options:**
-- `--leaf UUID` — follow a specific conversation branch instead of the latest
-- `--output PATH` — write to a custom path instead of a temp file
-
 ### opencode
 
 opencode stores sessions in an internal SQLite DB, but the **paved path** is the
@@ -66,7 +50,7 @@ python3 scripts/oc-extract.py <session-id> --text-only # reading transcript only
 The script prints the output path to stdout. Read it to verify the result.
 
 **Options:**
-- `--text-only` — user/assistant text only; tool calls collapse to a one-line marker (mirrors cc-extract). Default is FULL (tool inputs + outputs, patches, file attachments).
+- `--text-only` — user/assistant text only; tool calls collapse to a one-line marker. Default is FULL (tool inputs + outputs, patches, file attachments).
 - `--sanitize` — pass through to `opencode session export --sanitize` to redact sensitive transcript/file data
 - `--file PATH` — render an already-exported JSON file instead of calling `opencode session export` (offline / pre-captured exports)
 - `--output PATH` — write to a custom path instead of a temp file
@@ -77,7 +61,7 @@ The script prints the output path to stdout. Read it to verify the result.
 |------|------|
 | Resume the session on another opencode install | **A** (`export` → `import`) — lossless |
 | A human reads / audits the conversation | **B** full or `--text-only` |
-| Seed a *new/other* agent (Claude Code, a fresh opencode session) with context | **B** |
+| Seed a *new/other* agent (a fresh opencode session) with context | **B** |
 | Archive a session as durable, diffable text | **B** full |
 
 ## Output format

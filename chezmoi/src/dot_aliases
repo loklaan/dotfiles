@@ -5,7 +5,6 @@ alias o="open_command"
 alias c="clear"
 alias headers="curl -I -s -X GET"
 alias gt="git"
-alias cc="claude"
 alias coder-personal="coder --global-config ~/.config/coderv2-personal"
 
 ## ls

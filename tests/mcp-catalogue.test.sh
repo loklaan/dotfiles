@@ -7,10 +7,9 @@ IFS=$'\n\t'
 # Renders templates with temporary data and destination; never runs apply.
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-H="${ROOT}/home"
+H="${ROOT}/chezmoi/src"
 MCPPROXY="${H}/private_dot_mcpproxy/modify_private_mcp_config.json"
 OC="${H}/private_dot_config/opencode/modify_private_opencode.json"
-CLAUDE="${H}/modify_dot_claude.json"
 DESKTOP="${H}/Library/Application Support/Claude/modify_claude_desktop_config.json"
 CODEX="${H}/dot_codex/modify_private_config.toml"
 HEADERS="${H}/private_dot_mcpproxy/private_mcp-client-headers.tmpl"
@@ -76,9 +75,6 @@ for os in darwin linux; do
       <<< "$(render "$OC" "$o")" >/dev/null || fail "OpenCode lanes wrong for ${os}/${profile}"
     jq -e --argjson l "$LANES" --arg home "$TEST_HOME" '.mcpServers | keys == $l and
       .["mcpproxy"] == {command: "npx", args: ["-y", "mcp-remote@latest", "http://127.0.0.1:18321/mcp/", "--header-file", ($home + "/.mcpproxy/mcp-client-headers")]}' \
-      <<< "$(render "$CLAUDE" "$o")" >/dev/null || fail "Claude Code lanes wrong for ${os}/${profile}"
-    jq -e --argjson l "$LANES" --arg home "$TEST_HOME" '.mcpServers | keys == $l and
-      .["mcpproxy"] == {command: "npx", args: ["-y", "mcp-remote@latest", "http://127.0.0.1:18321/mcp/", "--header-file", ($home + "/.mcpproxy/mcp-client-headers")]}' \
       <<< "$(render "$DESKTOP" "$o")" >/dev/null || fail "Claude Desktop lanes wrong for ${os}/${profile}"
     codex_lanes=$(render "$CODEX" "$o" "" | grep -E '^\[mcp_servers\.' | sed -E 's/^\[mcp_servers\.([^]]+)\]$/\1/' | jq -Rsc 'split("\n") | map(select(. != "")) | sort')
     [ "$codex_lanes" = "$LANES" ] || fail "Codex lanes wrong for ${os}/${profile}: ${codex_lanes}"
@@ -98,10 +94,8 @@ o='{"machineProfile":"personal"}'
 
 jq -e '.mcp.servers.mcpproxy.headers == {Authorization: "Bearer test-key"}' \
   <<< "$(render "$OC" "$o")" >/dev/null || fail "OpenCode did not receive the MCPProxy api_key"
-for client in "$CLAUDE" "$DESKTOP"; do
-  jq -e --arg home "$TEST_HOME" '.mcpServers.mcpproxy.args[-2:] == ["--header-file", ($home + "/.mcpproxy/mcp-client-headers")]' \
-    <<< "$(render "$client" "$o")" >/dev/null || fail "Claude client did not use the private header file"
-done
+jq -e --arg home "$TEST_HOME" '.mcpServers.mcpproxy.args[-2:] == ["--header-file", ($home + "/.mcpproxy/mcp-client-headers")]' \
+  <<< "$(render "$DESKTOP" "$o")" >/dev/null || fail "Claude Desktop did not use the private header file"
 grep -q 'http_headers = { Authorization = "Bearer test-key" }' <<< "$(render "$CODEX" "$o" "")" ||
   fail "Codex did not receive the MCPProxy api_key"
 [ "$(render "$HEADERS" "$o" "")" = "Authorization: Bearer test-key" ] ||
@@ -134,7 +128,7 @@ jq -e --arg home "$TEST_HOME" '
 o=$(jq -nc --arg t "$TEST_HOME/token" '{bwsTokenPath: $t, bwsIdPushbulletAccessToken: ""}')
 render "$MCPPROXY" "$o" | jq -e '[.mcpServers[].name] | index("pushbullet") | not' >/dev/null ||
   fail "pushbullet registered without a resolvable token"
-for t in "$OC" "$CLAUDE" "$SLIM"; do
+for t in "$OC" "$DESKTOP" "$SLIM"; do
   if render "$t" "$(jq -nc --arg t "$TEST_HOME/token" '{bwsTokenPath: $t, bwsIdContext7ApiKey: "id-c7"}')" | grep -q 'secret-for-'; then
     fail "client projection resolved a secret: ${t}"
   fi
@@ -264,13 +258,6 @@ if grep -q 'callback_base_url' <<< "$proxy"; then
   fail "callback_base_url was rendered without oauthCallbackBaseUrl"
 fi
 printf 'PASS: upstream OAuth origin reaches opted-in servers only; invalid origins fail\n'
-
-# --- Claude Code: only top-level mcpServers is replaced ------------------------
-existing='{"mcpServers": {"mcpproxy": {"command": "npx"}}, "projects": {"/p": {"mcpServers": {"keep": {"type": "stdio", "command": "k"}}}}, "other": 1}'
-render "$CLAUDE" '{}' "$existing" | jq -e --argjson l "$LANES" '
-  (.mcpServers | keys) == $l and .projects == {"/p": {mcpServers: {keep: {type: "stdio", command: "k"}}}} and .other == 1
-' >/dev/null || fail "Claude Code touched projects.*.mcpServers or other keys"
-printf 'PASS: Claude Code keeps per-project MCP servers\n'
 
 # --- Codex: one-time legacy migration, foreign tables kept, stable ------------
 legacy=$(cat <<'TOML'

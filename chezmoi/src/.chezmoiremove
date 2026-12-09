@@ -92,3 +92,20 @@
 .config/opencode/lsp-install-decisions.json
 .config/opencode/.omo-profile.json
 .config/opencode/plugin
+{{- /* Claude Code deployment retired: dot_claude/ (CLAUDE.md,
+       Claude.general.md, settings modifier, statusline), the repo-local
+       .claude/ project settings, the macOS Otter config root it was projected
+       into, and the SessionStart credential-repair helper. .claude.json was a
+       symlink into that Otter root, so it dies with it. Nothing re-creates
+       these; keep the lines for one release cycle after every machine has
+       applied, then delete them. Claude Desktop's ~/Library/Application
+       Support/Claude/ is unrelated and stays. */}}
+.claude/CLAUDE.md
+.claude/Claude.general.md
+.claude/statusline.sh
+.claude/settings.json
+.claude/rules
+.claude/skills
+.claude.json
+Library/Application Support/Otter/claude-code-user
+.local/lib/tmux-resurrect-code-agents/sync-credentials.sh

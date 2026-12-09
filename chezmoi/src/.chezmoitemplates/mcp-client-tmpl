@@ -10,8 +10,7 @@
 
      Arguments (dict):
        data    the template root context (`.`)
-       client  opencode | claude-code | claude-desktop | codex
-               | oh-my-opencode-slim
+       client  opencode | claude-desktop | codex | oh-my-opencode-slim
 
      Output: a JSON object of entries keyed by name. For codex the output is
      TOML text: one [mcp_servers.<name>] table per lane. For the two OpenCode
@@ -73,9 +72,9 @@
 {{-         $server = set $server "headers" $authHeaders -}}
 {{-       end -}}
 {{-       $out = set $out $name $server -}}
-{{-     else if or (eq $client "claude-code") (eq $client "claude-desktop") -}}
-{{- /* Both Claude clients bridge over stdio with mcp-remote. The key stays in
-       ~/.mcpproxy/mcp-client-headers, never in argv or a world-readable config. */ -}}
+{{-     else if eq $client "claude-desktop" -}}
+{{- /* Claude Desktop bridges over stdio with mcp-remote. The key stays in
+      ~/.mcpproxy/mcp-client-headers, never in argv or a world-readable config. */ -}}
 {{-       $out = set $out $name (dict "command" "npx" "args" $bridgeArgs) -}}
 {{-     else -}}
 {{-       fail (printf "mcp-client-tmpl: unknown client %q" $client) -}}

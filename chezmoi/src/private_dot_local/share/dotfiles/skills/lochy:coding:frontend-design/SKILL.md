@@ -7,7 +7,6 @@ description: >-
   Use when building web pages, dashboards, landing pages, UI prototypes,
   React/Vue components, or HTML/CSS layouts — or when frontend output
   looks generic, cookie-cutter, or "AI-generated".
-attribution: https://github.com/anthropics/claude-code/tree/main/plugins/frontend-design
 ---
 
 # Frontend Design

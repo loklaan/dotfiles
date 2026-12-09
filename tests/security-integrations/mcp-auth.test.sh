@@ -87,7 +87,7 @@ printf '\nfirst-run rendering fails closed\n'
 FIRST_HOME="$ROOT/first-home"
 mkdir -p "$FIRST_HOME"
 render_client "$FIRST_HOME" opencode "$ROOT/first-opencode.json"
-render_client "$FIRST_HOME" claude-code "$ROOT/first-claude.json"
+render_client "$FIRST_HOME" claude-desktop "$ROOT/first-claude.json"
 check "OpenCode omits an unavailable credential" "$(jq -r '.mcpproxy | has("headers")' "$ROOT/first-opencode.json")" false
 check "Claude config contains no inline credential" "$(jq -r '.mcpproxy | has("env")' "$ROOT/first-claude.json")" false
 render_proxy_config '{}' "$ROOT/first-proxy.json"
@@ -99,7 +99,7 @@ EXISTING_HOME="$ROOT/existing-home"
 mkdir -p "$EXISTING_HOME/.mcpproxy"
 jq -n --arg key "$SCRATCH_KEY" '{api_key: $key, unrelated: "preserved"}' > "$EXISTING_HOME/.mcpproxy/mcp_config.json"
 chmod 600 "$EXISTING_HOME/.mcpproxy/mcp_config.json"
-render_client "$EXISTING_HOME" claude-code "$ROOT/claude.json"
+render_client "$EXISTING_HOME" claude-desktop "$ROOT/claude.json"
 chezmoi execute-template -S "$REPO/home" \
   --override-data "{\"chezmoi\":{\"homeDir\":\"$EXISTING_HOME\"}}" \
   --file "$REPO/chezmoi/src/private_dot_mcpproxy/private_mcp-client-headers.tmpl" > "$ROOT/mcp-client-headers"

@@ -165,7 +165,7 @@ support/                         # Repo-only: diagrams and docs
 
 ## Code Agent Adoption
 
-Claude Code and OpenCode share a vendor-neutral set of rules and [Agent Skills](https://agentskills.io) under `~/.agents/`. OpenCode renders the shared rules into its own `AGENTS.md` and discovers `~/.agents/skills` natively; Claude Code and Otter symlink `rules/` and `skills/` into the same place, and Codex shares the MCP lanes. On macOS, skills are auto-packed into zips for reuse in Claude Desktop, and are designed to port cleanly across vendors.
+OpenCode and other code agents share a vendor-neutral set of rules and [Agent Skills](https://agentskills.io) under `~/.agents/`. OpenCode renders the shared rules into its own `AGENTS.md` and discovers `~/.agents/skills` natively; Codex shares the MCP lanes. On macOS, skills are auto-packed into zips for reuse in Claude Desktop, and are designed to port cleanly across vendors.
 
 <p align="center">
   <picture>
@@ -187,12 +187,13 @@ archive sources are exact checksum-pinned inputs. `df-skills` owns everything
 after materialisation: reconciliation, packaging and observation. It never
 fetches or resets a source, and it never re-enters chezmoi from an apply hook.
 
-`df-skills` treats `~/.agents/skills` as authoritative: the registry converges to
-exactly the declared children, recording derived archive trees alongside links in
-a private receipt. Two children are Claude Code's own — `synced` and `.trash` —
-so reconciliation leaves them alone and no manifest can claim them. Claude Code
-and Otter symlink their `rules/` and `skills/` into `~/.agents/`, while OpenCode
-reads the registry natively. No vendor keeps a copy.
+`df-skills` treats `~/.agents/skills` as authoritative: every chezmoi-owned skill
+(repository, Git and archive) is materialised as a real receipt-owned directory
+under `~/.agents/skills/<id>`, and undeclared children are removed without
+following links. Provider filesystem entries remain symlinks to their native
+storage and are never copied or removed. Real files, rather than links into the
+dotfiles store, keep the registry inside the roots agents already allow
+themselves to read; OpenCode discovers it natively. No vendor keeps a copy.
 
 Providers are the escape hatch for content that does not live in this repository.
 A provider is an explicit, mutually exclusive contract: a `command` provider is

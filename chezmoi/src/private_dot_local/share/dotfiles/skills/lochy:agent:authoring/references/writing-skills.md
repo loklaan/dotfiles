@@ -65,10 +65,10 @@ Skills are authored in shared `.agents` directories first. Vendor-specific skill
 | **Enterprise**     | Managed settings (deployed by IT/DevOps)          | All users in an organization |
 | **Personal shared**| `~/.agents/skills/skill-name/`                    | All your projects            |
 | **Project shared** | `.agents/skills/skill-name/`                      | Current project only         |
-| **Vendor adapter** | `~/.claude/skills/`, `~/.config/opencode/skills/` | Tool-specific autoload paths |
+| **Vendor adapter** | `~/.config/opencode/skills/`                 | Tool-specific autoload paths |
 | **Plugin**         | Bundled with agent plugins                        | Where plugin is enabled      |
 
-If a coding assistant cannot discover `.agents/`, point to it from `AGENTS.md`, `CLAUDE.md`, or that tool's equivalent instruction file.
+If a coding assistant cannot discover `.agents/`, point to it from `AGENTS.md` or that tool's equivalent instruction file.
 
 ### Naming Convention
 
@@ -114,7 +114,7 @@ The directory name MUST match the `name:` field in frontmatter exactly.
 
 **Rules:**
 - The Agent Skills standard allows lowercase letters, numbers, and hyphens only—no colons, no consecutive hyphens, must not start or end with a hyphen
-- Claude Code extends this to also accept colons, which enables the namespace hierarchy shown above
+- Some agents additionally accept colons, which enables the namespace hierarchy shown above
 - The `name` field has a max of 64 characters and must match the directory name
 - Top-level skills (no domain) are fine when the skill doesn't fit a broader category
 - The `agent:` domain is for agent extensibility, session tooling, and agent operations
@@ -182,9 +182,9 @@ Guidance for the agent goes here.
 | `license` | No | License name or reference to bundled file |
 | `metadata` | No | Arbitrary key-value mapping |
 
-\* The Agent Skills standard requires both. Claude Code relaxes this—`name` defaults to directory name, `description` falls back to the first paragraph. Always set both explicitly.
+\* The Agent Skills standard requires both. Some agents relax this—`name` defaults to directory name, `description` falls back to the first paragraph. Always set both explicitly.
 
-Full field specs: [Agent Skills standard](https://agentskills.io/specification) · [Claude Code extensions](https://code.claude.com/docs/en/skills)
+Full field specs: [Agent Skills standard](https://agentskills.io/specification)
 
 #### Writing the Description
 

@@ -16,8 +16,6 @@ paths; unreadable explicit override → error. Entries are relative to `$HOME`:
 ```ini
 [migrate]
 dev
-.claude
-.claude.json
 .zsh_history
 .z
 .local/share/tmux/resurrect

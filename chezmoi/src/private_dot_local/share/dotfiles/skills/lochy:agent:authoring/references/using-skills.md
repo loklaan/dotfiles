@@ -26,7 +26,7 @@ Test by asking questions matching your description:
 Can you help me create a renderer for this content block?
 ```
 
-The assistant may autonomously decide to use the skill when its description matches. If the tool does not discover `.agents/` directly, point it there from `AGENTS.md`, `CLAUDE.md`, or the vendor-specific config.
+The assistant may autonomously decide to use the skill when its description matches. If the tool does not discover `.agents/` directly, point it there from `AGENTS.md` or the vendor-specific config.
 
 ## Sharing Skills with Your Team
 

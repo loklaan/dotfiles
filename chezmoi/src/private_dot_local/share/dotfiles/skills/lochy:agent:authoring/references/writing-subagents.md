@@ -270,7 +270,7 @@ Each nesting level loses context fidelity. Keep orchestration shallow.
 
 ## Strong Description Patterns
 
-The `description` field controls when Claude auto-delegates. Weak descriptions get ignored; strong descriptions trigger reliably.
+The `description` field controls when the agent auto-delegates. Weak descriptions get ignored; strong descriptions trigger reliably.
 
 | Weak                                      | Strong                                                                      |
 |-------------------------------------------|-----------------------------------------------------------------------------|
@@ -287,7 +287,7 @@ Key phrases that trigger auto-delegation:
 
 ## Hooks Patterns
 
-Hooks run shell commands at lifecycle points within a subagent. Define them in the `hooks` frontmatter field or in `.claude/settings.json`.
+Hooks run shell commands at lifecycle points within a subagent. Define them in the `hooks` frontmatter field.
 
 ### PreToolUse: Block at Commit
 
@@ -338,21 +338,6 @@ Agents drift into adjacent domains unless explicitly constrained. Add a BOUNDARI
 ```
 
 Without boundaries, a "code reviewer" agent will start fixing bugs, a "test runner" will start refactoring code, and a "documentation" agent will start modifying source files. Explicit constraints prevent scope creep.
-
-## CLI-Based Configuration
-
-Define subagents dynamically using the `--agents` flag:
-
-```bash
-claude --agents '{
-  "code-reviewer": {
-    "description": "Expert code reviewer. Use proactively after code changes.",
-    "prompt": "You are a senior code reviewer. Focus on code quality, security, and best practices.",
-    "tools": ["Read", "Grep", "Glob"],
-    "model": "sonnet"
-  }
-}'
-```
 
 ## Example Subagents
 

@@ -23,19 +23,19 @@ Keep seeding **before targets** to avoid requiring two applies. Applies never ro
 |---|---|
 | Missing `jq` | Seed warns, leaves config unchanged; an existing key remains usable |
 | Failed config/key read | Seed warns without overwriting; later template parsing may still abort apply |
-| Missing file/key | OpenCode/Codex omit credentials; Claude renders a diagnostic comment; auth stays required |
+| Missing file/key | OpenCode/Codex omit credentials; Claude Desktop renders a diagnostic comment; auth stays required |
 | Explicit-target apply | Skips numbered scripts, including seeding; cannot bootstrap a missing key |
 
 ## Client delivery and ownership
 
 | Client | Credential location |
 |---|---|
-| Claude Code/Desktop | `mcp-remote@latest --header-file ~/.mcpproxy/mcp-client-headers` |
+| Claude Desktop | `mcp-remote@latest --header-file ~/.mcpproxy/mcp-client-headers` |
 | Codex | `~/.codex/config.toml`: `http_headers.Authorization` |
 | OpenCode V1 | `mcp.mcpproxy.headers.Authorization` |
 | OpenCode V2 | `mcp.servers.mcpproxy.headers.Authorization`, from the same `mcp-client-tmpl` projection |
 
-- Real keys never enter argv: Claude passes a file path; others read config.
+- Real keys never enter argv: Claude Desktop passes a file path; others read config.
   Proxy/header/Codex files have `private_` attributes. OpenCode relies on its
   private `.config` ancestor, **not** an explicit 0600 file attribute.
 - `chezmoi/src/.chezmoitemplates/mcp-client-tmpl` owns every client projection from the

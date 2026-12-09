@@ -119,7 +119,6 @@ One dataset feeds every MCP client:
 | Client | Target | Entry shape |
 |---|---|---|
 | OpenCode | `~/.config/opencode/opencode.json` `mcp.servers` | `{type: remote, url, disabled, headers?}` |
-| Claude Code | `~/.claude.json` top-level `mcpServers` only | `npx -y mcp-remote@latest <url> --header-file <file>` (stdio) |
 | Claude Desktop | `claude_desktop_config.json` `mcpServers` | `npx -y mcp-remote@latest <url> --header-file <file>` (stdio-only) |
 | Codex | `~/.codex/config.toml` marked section (private file) | `[mcp_servers.<lane>] url = ...` + `http_headers.Authorization` |
 
@@ -151,7 +150,7 @@ Never ship a bare `{{ .newKey }}` for a newly-added key as a follow-up "seed it 
 - `install.test.sh` — E2E Docker test for clean-environment validation
 - `chezmoi/src/` — all managed files and directories
 - `chezmoi/src/private_dot_local/lib/bash-logging.sh` — shared logging library for all bash scripts
-- `chezmoi/src/private_dot_local/bin/executable_df-skills` — single-file Deno coordinator for skill planning, observation, reconciliation, packaging, and catalogue export (`df-skills export --out <dir>`); Claude pack ZIPs and the catalogue share one verified skill-file reader (`exportedFiles`)
+- `chezmoi/src/private_dot_local/bin/executable_df-skills` — single-file Deno coordinator for skill planning, observation, reconciliation, packaging, and catalogue export (`df-skills export --out <dir>`); Claude Desktop pack ZIPs and the catalogue share one verified skill-file reader (`exportedFiles`)
 - `.agents/catalogue/` — repo-level publication facts that chezmoi never applies: `setups/*.md` (curated setup entries, checked against the rendered OpenCode plugin list), `providers.yaml` (label, upstream and permission basis per provider), and `notices/<provider>/` (licence texts that travel with that provider's items)
 - `apps/web-tools/` — the web-fetch capability for OpenCode: a Bun/Effect v4 source tree (`src/host/entry.ts` is the single host entry; `src/core`, `src/key`, `src/summariser` are the engine). An app, so it never deploys as source: `run_after_install-074-web-tools.sh.tmpl` builds it in place in the checkout and atomically renames the bundle into `~/.local/share/dotfiles/web-tools`, so the deployed target is an artefact rather than a pointer into the tree. That script is a `run_after_` that converges on every apply: it resolves the app from the chezmoi source root and digests the build inputs at run time, skipping only when the deployed stamp matches; `symlink_webtools.js.tmpl` under `private_dot_config/opencode/plugins/` loads `dist/entry.js` from there. Runtime config renders to `~/.config/dotfiles/web-tools.json` from `chezmoi/src/.chezmoidata/webtools.yaml`. See the tree's `AGENTS.md`
 - `chezmoi/src/private_dot_local/share/dotfiles/skills/` — repository/Git/archive skill store acquired or materialized by chezmoi; `df-skills` owns only receipt-recorded derived archive trees and individual links in the mixed `~/.agents/skills/` registry

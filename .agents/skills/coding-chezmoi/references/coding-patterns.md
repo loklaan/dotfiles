@@ -273,45 +273,40 @@ For `modify_` templates that transform existing JSON files:
 
 ### Entry-Level Merge for Shared JSON
 
-When chezmoi shares ownership of a JSON object with external tools, `setValueAtPath` is destructive — it replaces the entire value. Instead, merge at the entry level using a field as identity key:
+When chezmoi shares ownership of a JSON collection with external tools, `setValueAtPath` is destructive — it replaces the entire value. Instead, merge at the entry level using a field as identity key. `chezmoi/src/private_dot_mcpproxy/modify_private_mcp_config.json` keeps runtime state on each server (`quarantined`, `created`, `updated`, `oauth`) while overlaying the declared catalogue:
 
 ```go
 {{- /* chezmoi:modify-template */ -}}
 {{- $base := fromJson (default "{}" .chezmoi.stdin) -}}
-{{- $existing := dict -}}
-{{- if hasKey $base "hooks" -}}
-{{-   $existing = get $base "hooks" -}}
+{{- $catalogue := includeTemplate "mcp-catalogue-tmpl" (dict "data" . "secrets" true) | fromJson -}}
+{{- $existingServers := list -}}
+{{- if hasKey $base "mcpServers" -}}
+{{-   $existingServers = get $base "mcpServers" -}}
 {{- end -}}
-{{- $ours := includeTemplate "hooks-json-tmpl" . | fromJson -}}
-{{- $merged := merge (dict) $existing -}}
-{{- range $event, $ourEntries := $ours -}}
-{{-   $prev := list -}}
-{{-   if hasKey $existing $event -}}
-{{-     $prev = get $existing $event -}}
+{{- $mergedServers := list -}}
+{{- $placed := list -}}
+{{- range $existing := $existingServers -}}
+{{-   $name := get $existing "name" -}}
+{{-   if and (hasKey $catalogue $name) (not (has $name $placed)) -}}
+{{-     $mergedServers = append $mergedServers (merge (deepCopy (get $catalogue $name)) $existing) -}}
+{{-     $placed = append $placed $name -}}
 {{-   end -}}
-{{-   $result := list -}}
-{{-   $matchers := list -}}
-{{-   range $ourEntries -}}
-{{-     $matchers = append $matchers .matcher -}}
-{{-     $result = append $result . -}}
-{{-   end -}}
-{{-   range $prev -}}
-{{-     if not (has .matcher $matchers) -}}
-{{-       $result = append $result . -}}
-{{-     end -}}
-{{-   end -}}
-{{-   $merged = set $merged $event $result -}}
 {{- end -}}
-{{- $base = $base | setValueAtPath "hooks" $merged -}}
+{{- range $name := keys $catalogue | sortAlpha -}}
+{{-   if not (has $name $placed) -}}
+{{-     $mergedServers = append $mergedServers (get $catalogue $name) -}}
+{{-   end -}}
+{{- end -}}
+{{- $base = $base | setValueAtPath "mcpServers" $mergedServers -}}
 ```
 
 **How it works:**
 
-1. Copy existing events into merged dict (preserves events chezmoi doesn't define)
-2. For each chezmoi-defined event: our entries first by identity key, then append non-matching existing entries
-3. Events chezmoi doesn't define pass through untouched
+1. Existing entries keep their deployed order, so an apply with no catalogue change rewrites nothing
+2. Each managed entry is deep-copied before `merge` overlays the deployed fields, because sprig's `merge` writes into its destination
+3. Servers absent from the catalogue are dropped; new servers follow by name
 
-Use for any `modify_` template where chezmoi shares ownership with external tools. The identity key depends on context (`matcher` for hooks, `name` for plugins, etc.).
+Use for any `modify_` template where chezmoi shares ownership with external tools. The identity key depends on context (`name` for MCP servers, `matcher` for hooks, etc.).
 
 ### Testing Modify Templates
 

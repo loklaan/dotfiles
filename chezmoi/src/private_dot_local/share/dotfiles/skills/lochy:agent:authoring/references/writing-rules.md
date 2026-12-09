@@ -1,6 +1,6 @@
 # Writing Rules
 
-Use shared `.agents/rules/` directories for reusable agent instructions. Vendor-specific paths can symlink to `.agents/rules/`, and `AGENTS.md`, `CLAUDE.md`, or equivalent files can point assistants there when they do not autoload `.agents` directly.
+Use shared `.agents/rules/` directories for reusable agent instructions. Vendor-specific paths can symlink to `.agents/rules/`, and `AGENTS.md` or equivalent files can point assistants there when they do not autoload `.agents` directly.
 
 ## Basic Structure
 
@@ -94,7 +94,7 @@ Vendor rule directories can symlink to shared `.agents` rules:
 
 ```bash
 # Symlink a vendor rules directory to shared project rules
-ln -s ../.agents/rules .claude/rules
+ln -s ../.agents/rules path/to/vendor/rules
 
 # Symlink individual shared rule files
 ln -s ~/.agents/rules/security.md .agents/rules/security.md

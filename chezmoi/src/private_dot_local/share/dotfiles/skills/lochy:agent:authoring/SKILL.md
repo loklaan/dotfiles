@@ -1,6 +1,6 @@
 ---
 name: lochy:agent:authoring
-description: Guidelines for authoring shared .agents rules, skills, and subagents for code agents. Use when creating, improving, or reviewing agent extensions across Claude Code, OpenCode, Codex, and similar tools.
+description: Guidelines for authoring shared .agents rules, skills, and subagents for code agents. Use when creating, improving, or reviewing agent extensions across OpenCode, Codex, and similar tools.
 allowed-tools: Read
 ---
 
@@ -34,6 +34,3 @@ These guides are derived from:
 - [Agent Skills: Optimizing Descriptions](https://agentskills.io/skill-creation/optimizing-descriptions) — trigger testing methodology
 - [Agent Skills: Evaluating Skills](https://agentskills.io/skill-creation/evaluating-skills) — eval-driven quality measurement
 - [Agent Skills: Using Scripts](https://agentskills.io/skill-creation/using-scripts) — script design for agentic use
-- [Claude Code: Skills](https://code.claude.com/docs/en/skills) — Claude Code's skill implementation and extensions
-- [Claude Code: Subagents](https://code.claude.com/docs/en/sub-agents) — subagent configuration
-- [Claude Code: Memory](https://code.claude.com/docs/en/memory) — rules and memory system

@@ -2,11 +2,7 @@
 
 ## Quick Start
 
-```bash
-/agents
-```
-
-This command opens an interactive interface where you can:
+Use the agent's subagent management interface to:
 - View all available subagents
 - Create new subagents with guided setup
 - Edit existing custom subagents
@@ -15,7 +11,7 @@ This command opens an interactive interface where you can:
 
 ## Automatic Delegation
 
-Claude Code proactively delegates tasks based on:
+The agent proactively delegates tasks based on:
 - The task description in your request
 - The `description` field in subagent configurations
 - Current context and available tools
@@ -42,7 +38,7 @@ To encourage proactive use, include phrases like "Use PROACTIVELY" or "MUST BE U
 - **Model**: Inherits from main conversation
 - **Tools**: Read-only tools (denied Write and Edit)
 - **Purpose**: Researches codebase and gathers context before presenting plans
-- **When used**: Automatically in plan mode when Claude needs to research codebase
+- **When used**: Automatically in plan mode when the agent needs to research the codebase
 
 ### Explore Subagent
 - **Model**: Haiku for fast, low-latency searches

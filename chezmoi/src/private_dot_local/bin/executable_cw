@@ -68,7 +68,7 @@ Description:
   mise task across the whole fleet, or migrate working state between boxes.
 
 Subcommands:
-  connect <ws> [mode] [dir]   Attach to a workspace (ssh/tmux/vscode/claude/app)
+  connect <ws> [mode] [dir]   Attach to a workspace (ssh/tmux/vscode/app)
   tmux <ws> [dir]             Attach to a persistent tmux session on a workspace
   fleet [opts] <mise-task>    Run a mise task across running workspaces
   migrate [opts]              Pull working state from an old devbox to a new one
@@ -93,13 +93,12 @@ const CONNECT_USAGE = `Usage:
 
 Description:
   Connect to a Coder workspace in various modes. Built-in modes handle
-  SSH, tmux, VSCode, and Claude Code sessions. Any other mode is passed
-  through to \`coder open app\` as a workspace app slug (so like: intellij,
-  cursor).
+  SSH, tmux, and VSCode sessions. Any other mode is passed through to
+  \`coder open app\` as a workspace app slug (so like: intellij, cursor).
 
 Arguments:
   workspace    Workspace name (e.g. for-tasks, for-tasks-2)
-  mode         ssh (default), tmux, vscode, claude, or any app slug
+  mode         ssh (default), tmux, vscode, or any app slug
                available on the coder box (cursor, intellij)
   directory    Absolute project path on the remote (/home/coder/dev/<project>)
 
@@ -112,7 +111,6 @@ Examples:
   cw connect for-tasks-2 vscode       # Open in VS Code
   cw connect for-tasks-2 cursor       # Open Cursor via coder
   cw connect for-tasks-2 intellij     # Open IntelliJ via coder
-  cw connect for-tasks claude         # SSH + Claude Code
   cw connect -L 3000 for-tasks        # Mac:3000 → workspace:3000
   cw connect -R 3845 for-tasks        # workspace:3845 → Mac:3845
 `;
@@ -191,8 +189,6 @@ Description:
 
 Default Migration Paths:
   dev/                          Small git repos
-  .claude/                      Claude Code state
-  .claude.json                  Claude Code config
   .zsh_history                  Shell history
   .z                            Directory jump history
   .local/share/tmux/resurrect   Tmux resurrect session snapshots
@@ -207,8 +203,6 @@ Manifest Format (~/.config/cw-migrate/manifest):
   # Paths relative to $HOME
   [migrate]
   dev
-  .claude
-  .claude.json
 
   [audit]
   dev
@@ -219,7 +213,7 @@ const ZSH_COMPLETION = String.raw`#compdef cw
 _cw() {
   local -a subcommands
   subcommands=(
-    'connect:Attach to a workspace (ssh/tmux/vscode/claude/app)'
+    'connect:Attach to a workspace (ssh/tmux/vscode/app)'
     'tmux:Attach to a persistent tmux session on a workspace'
     'fleet:Run a mise task across running workspaces'
     'migrate:Pull working state from an old devbox to a new one'
@@ -240,7 +234,6 @@ _cw() {
       'ssh:SSH into workspace'
       'tmux:Attach or create a persistent tmux session'
       'vscode:Open in VS Code'
-      'claude:SSH + Claude Code'
     )
     if command -v coder >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
       local -a apps
@@ -682,7 +675,7 @@ const tmuxRemoteCommand = (directory: string): string => {
 // These are the modes that need the GPG/terminfo/pubkey preflight, and the
 // ones whose non-zero exit is worth running the dead-datapath diagnostic over.
 const usesSshTerminal = (mode: string): boolean =>
-  ["ssh", "claude", "tmux"].includes(mode);
+  ["ssh", "tmux"].includes(mode);
 
 const remoteForwardMessage = (forward: string): string => {
   const match = /^([^:]+):(.+):([^:]+)$/.exec(forward);
@@ -1139,29 +1132,6 @@ const connectCommand = (
         });
         return res.code;
       }
-      case "claude": {
-        const cmd = directory === ""
-          ? "claude"
-          : `cd ${shellQuote(directory)} && claude`;
-        const res = yield* runChild("ssh", [
-          "-tt",
-          ...forwardFailureOpts,
-          ...sshOpts,
-          ...localForwardOpts,
-          ...remoteForwardOpts,
-          host,
-          "/usr/bin/zsh",
-          "-lc",
-          cmd,
-        ], {
-          detached: true,
-          stdin: "inherit",
-          stdout: "inherit",
-          stderr: "inherit",
-        });
-        yield* diagnoseConnectFailure(ws, res.code, diagnoseSshFailure);
-        return res.code;
-      }
       default: {
         if (directory !== "") {
           yield* logError(
@@ -1446,8 +1416,6 @@ const runFleetWithLogDir = (
 
 const MIGRATE_DEFAULT_PATHS = [
   "dev",
-  ".claude",
-  ".claude.json",
   ".zsh_history",
   ".z",
   ".local/share/tmux/resurrect",
@@ -2034,7 +2002,7 @@ const selectMigrateTransfer = <E, R>(
 ): Effect.Effect<number, E, R> =>
   Effect.gen(function* () {
     yield* env.warn(
-      "Migration includes agent state/session history (~/.claude and ~/.claude.json) and shell history. These files may contain credentials or session tokens.",
+      "Migration includes shell history. These files may contain credentials or session tokens.",
     );
     yield* env.write("\nTransfer method\n\n");
     yield* env.write("  1) rsync  — pull directly over SSH\n");
@@ -2776,42 +2744,6 @@ if (!import.meta.main) {
     assertEq(spawner.calls.length, 2);
   });
 
-  Deno.test("connect claude requires requested forwards to bind", async () => {
-    const spawner = new MockChildProcessSpawner([
-      {
-        code: 0,
-        stdout: JSON.stringify([{
-          name: "box",
-          latest_build: { status: "running" },
-        }]),
-        stderr: "",
-      },
-      { code: 0, stdout: "", stderr: "" },
-    ]);
-    await Effect.runPromise(
-      connectCommand(
-        ["box", "claude"],
-        offlineConnectEnv,
-        { local: [], remote: ["3845:127.0.0.1:3845"] },
-      ).pipe(Effect.provide(spawner.layer)) as Effect.Effect<number>,
-    );
-    const ssh = spawner.calls[1];
-    assertEq(
-      ssh.args.join("\u0000"),
-      [
-        "-tt",
-        "-o",
-        "ExitOnForwardFailure=yes",
-        "-R",
-        "3845:127.0.0.1:3845",
-        "coder.box",
-        "/usr/bin/zsh",
-        "-lc",
-        "claude",
-      ].join("\u0000"),
-    );
-  });
-
   Deno.test("connect generic app rejects a requested directory", async () => {
     const directory = "--project o'brien;$(touch nope)";
     const spawner = new MockChildProcessSpawner([
@@ -3283,7 +3215,7 @@ if (!import.meta.main) {
 
   Deno.test("migrate tar remote script creates and cleans private state", () => {
     const script = remoteMigrationArchiveScript(
-      [".claude", ".claude.json"],
+      [".zsh_history", ".z"],
       "devbox-migration-test.tar.gz",
     );
 
@@ -3298,7 +3230,7 @@ if (!import.meta.main) {
 
   Deno.test("migrate tar remote script parses as bash", () => {
     const script = remoteMigrationArchiveScript(
-      [".claude", ".claude.json"],
+      [".zsh_history", ".z"],
       "devbox-migration-test.tar.gz",
     );
     const dir = Deno.makeTempDirSync();

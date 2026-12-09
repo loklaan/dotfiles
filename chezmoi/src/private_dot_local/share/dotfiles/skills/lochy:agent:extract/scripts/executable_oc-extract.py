@@ -19,7 +19,7 @@ Options:
     --file PATH         Render an already-exported JSON file instead of calling
                         `opencode export` (offline / pre-captured exports).
     --text-only         Reading-transcript mode: user/assistant text only, tool
-                        calls collapsed to a one-line marker (mirrors cc-extract).
+                        calls collapsed to a one-line marker.
                         Default is FULL: tool calls with inputs + outputs.
     --output PATH       Write to this path instead of a temp file.
     --help              Show this message and exit.

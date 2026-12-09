@@ -31,8 +31,6 @@ done.commit
 **/.vscode/settings.local.json
 
 # LLM agents
-**/.claude/settings.local.json
-**/.claude/worktrees/
 **/.sisyphus/
 **/.omo/
 **/AGENTS.local.md

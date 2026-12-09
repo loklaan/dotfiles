@@ -138,7 +138,6 @@ Included via `includeTemplate`. Files do NOT have `.tmpl` suffix.
 ```
 .chezmoitemplates/
 ├── git-config-tmpl
-├── hooks-json-tmpl
 ├── marked-section-tmpl
 ├── mcp-catalogue-tmpl
 ├── mcp-client-tmpl
@@ -152,10 +151,9 @@ Included via `includeTemplate`. Files do NOT have `.tmpl` suffix.
 | Partial | Purpose | Direct includer(s) |
 | --- | --- | --- |
 | `git-config-tmpl` | Managed Git include section for personal and work configuration. | `chezmoi/src/private_dot_config/private_git/modify_config` |
-| `hooks-json-tmpl` | Shared Claude notification and session-start hook definitions. | `chezmoi/src/dot_claude/modify_settings.json`, `chezmoi/src/Library/Application Support/Otter/claude-code-user/modify_settings.json` |
 | `marked-section-tmpl` | Shared marked-section merge for `modify_` templates. It replaces the managed region and preserves content outside it (`position` `"end"` puts the section last, for TOML tables). | `chezmoi/src/private_dot_config/private_git/modify_config`, `chezmoi/src/modify_private_dot_zprofile`, `chezmoi/src/modify_private_dot_zshrc`, `chezmoi/src/dot_codex/modify_private_config.toml` |
 | `mcp-catalogue-tmpl` | The merged, condition-filtered MCP server catalogue as JSON (shared `mcpServers` + machine-local `mcpServersLocal`/`mcpStdioServers`), optionally with BWS secrets resolved. | `chezmoi/src/private_dot_mcpproxy/modify_private_mcp_config.json`, `mcp-client-tmpl` |
-| `mcp-client-tmpl` | One client's MCPProxy lane (`mcpproxy`) in that client's shape, including `mcpproxy-api-key-tmpl` auth, or an OpenCode plugin's generated `disabled_mcps`. | OpenCode `modify_private_opencode.json`, `chezmoi/src/modify_dot_claude.json`, `chezmoi/src/Library/Application Support/Claude/modify_claude_desktop_config.json`, `chezmoi/src/dot_codex/modify_private_config.toml`, `chezmoi/src/private_dot_config/opencode/oh-my-opencode-slim.json.tmpl` |
+| `mcp-client-tmpl` | One client's MCPProxy lane (`mcpproxy`) in that client's shape, including `mcpproxy-api-key-tmpl` auth, or an OpenCode plugin's generated `disabled_mcps`. | OpenCode `modify_private_opencode.json`, `chezmoi/src/Library/Application Support/Claude/modify_claude_desktop_config.json`, `chezmoi/src/dot_codex/modify_private_config.toml`, `chezmoi/src/private_dot_config/opencode/oh-my-opencode-slim.json.tmpl` |
 | `mcpproxy-api-key-tmpl` | Machine-local MCPProxy `api_key` lookup from `~/.mcpproxy/mcp_config.json`, empty when absent. | `mcp-client-tmpl`, `chezmoi/src/private_dot_mcpproxy/private_mcp-client-headers.tmpl` |
 | `script-prelude` | Bash prelude for every `chezmoi/src/.chezmoiscripts` script (strict mode, IFS, TMPDIR, bash-logging, session logging). Its data is the log topic string. | Every script in `chezmoi/src/.chezmoiscripts/` |
 | `zprofile-body` | Managed `~/.zprofile` startup body, wrapped in a marked section by its `modify_` template. | `chezmoi/src/modify_private_dot_zprofile` |
@@ -164,7 +162,7 @@ Included via `includeTemplate`. Files do NOT have `.tmpl` suffix.
 Usage:
 
 ```go
-{{- $data := includeTemplate "hooks-json-tmpl" . | fromJson -}}
+{{- $data := includeTemplate "mcp-catalogue-tmpl" (dict "data" .) | fromJson -}}
 ```
 
 ### `.chezmoiroot`

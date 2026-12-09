@@ -162,7 +162,7 @@ the per-distro `apt`, `apk` and `yum` lists). These are not version-pinned.
 
 ### 6. Private skills repo
 
-**File:** `chezmoi/src/.chezmoiexternals/claude-skills.toml.tmpl`
+**File:** `chezmoi/src/.chezmoiexternals/claude-skills.toml.tmpl` (the generic skill-source externals file; the filename is legacy)
 
 This is a `git-repo` external with `refreshPeriod = "168h"`.
 

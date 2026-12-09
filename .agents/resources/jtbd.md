@@ -44,7 +44,7 @@ repo) distinctly from genuine JTBD regressions.
 **Why it matters:** This is the floor. If an agent binary won't start or can't
 resolve its provider, nothing else matters.
 
-**Agents:** `opencode`, `claude` (Claude Code).
+**Agents:** `opencode`.
 
 > Note: `codex` was intentionally dropped from the mise tool set (commit
 > "switch service mngmt to pitchfork and personal/work profiles better" —
@@ -53,15 +53,13 @@ resolve its provider, nothing else matters.
 > under `~/.local/share/mise/installs/` with no shim — that is inert.
 
 **Validation:**
-1. Each binary is on PATH and reports a version:
+1. The binary is on PATH and reports a version:
    - `opencode --version` → prints a version (e.g. `1.18.3`)
-   - `claude --version` → prints `<ver> (Claude Code)`
-   - PASS: both print a version, non-zero/`command not found` is a FAIL.
-2. mise pins them (all `latest`): `mise current <tool>` reports a version for each
-   of `claude`, `opencode` (one tool per invocation — `mise current`
-   takes a single plugin arg). No `missing`.
+   - PASS: it prints a version, non-zero/`command not found` is a FAIL.
+2. mise pins it (`latest`): `mise current opencode` reports a version. No
+   `missing`.
 
-**Known-good evidence:** both resolve via mise shims on local and Coder boxes.
+**Known-good evidence:** it resolves via mise shims on local and Coder boxes.
 
 ---
 
@@ -124,17 +122,16 @@ plugin on this machine.
 ## JTBD 4 — Shared agent rules and skills resolve
 
 **Job:** My vendor-neutral agent rules and Agent Skills load identically across
-opencode and Claude Code, so behaviour and capabilities are consistent
-whichever agent I open.
+the agent I open, so behaviour and capabilities are consistent.
 
 **Why it matters:** The rules/skills are authored once under `~/.agents/` and
-shared to each vendor via symlinks. A broken symlink or an unsynced skill means an
-agent silently runs without its guardrails or tooling.
+published for the agent to read. A
+broken link, an unreadable skill or an unsynced skill means an agent silently
+runs without its guardrails or tooling.
 
 **Background (see [Code Agent Adoption](../../readme.md#code-agent-adoption) and
 the repository [`agents.md`](../../agents.md)):** `~/.agents/` holds the shared
 `rules/` and `skills/`. Vendors reach them differently:
-- `~/.claude/rules` → `~/.agents/rules`, `~/.claude/skills` → `~/.agents/skills`
 - OpenCode renders the global rules into `~/.config/opencode/AGENTS.md` and
   discovers `~/.agents/skills` natively. Project `.agents/rules/*.md` is loaded
   through the `instructions` array.
@@ -149,12 +146,14 @@ the repository [`agents.md`](../../agents.md)):** `~/.agents/` holds the shared
 **Validation:**
 1. **Shared dirs exist and are populated:** `~/.agents/rules/` and
    `~/.agents/skills/` exist and are non-empty.
-2. **Claude symlinks resolve to the shared dirs:**
-   - `readlink ~/.claude/rules` → `~/.agents/rules` (and `skills` likewise).
-   - PASS: symlinks point at the shared dirs and the targets exist (not dangling).
+2. **Skills are materialised as real files:**
+   - `find ~/.agents/skills -maxdepth 1 -type l` prints nothing for
+     chezmoi-owned skills.
+   - PASS: each `~/.agents/skills/<id>/SKILL.md` is a regular file readable
+     directly, with no symlink hop outside `~/.agents`.
 3. **A known rule is visible to each agent:** a user-wide rule (e.g.
-   `~/.agents/rules/file-hosting.md`) is readable through the Claude path and is
-   present in `~/.config/opencode/AGENTS.md`. Do NOT use a repo-root-only rule
+   `~/.agents/rules/file-hosting.md`) is readable directly and is present in
+   `~/.config/opencode/AGENTS.md`. Do NOT use a repo-root-only rule
    like `agent-orchestration.md` here — it is not deployed to `~`.
 4. **Skills are present in the OpenCode skill surface:** the skill dirs under
    `~/.agents/skills/` (e.g. `lochy:*`) appear and are not empty, and a session

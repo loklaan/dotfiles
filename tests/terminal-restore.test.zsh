@@ -38,7 +38,6 @@ restores=(
   'FOO=1 ssh box'
   'cw for-tasks'
   'cw for-tasks tmux'
-  'cw for-tasks claude /home/coder/dev/me/dotfiles'
   'cw connect for-tasks'
   'cw tmux for-tasks'
   'cw -L 3000:127.0.0.1:3000 for-tasks'

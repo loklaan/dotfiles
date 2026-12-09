@@ -56,14 +56,7 @@ Run each query through the agent with the skill installed. A query "passes" if t
 
 Model behavior is nondeterministic — run each query multiple times (3 is a reasonable start) and compute a **trigger rate** (fraction of runs where the skill was invoked). A should-trigger query passes if its rate exceeds 0.5; a should-not-trigger query passes if its rate is below 0.5.
 
-Example detection using Claude Code's JSON output:
-
-```bash
-claude -p "$query" --output-format json 2>/dev/null \
-  | jq -e --arg skill "$SKILL_NAME" \
-    'any(.messages[].content[]; .type == "tool_use" and .name == "Skill" and .input.skill == $skill)' \
-    > /dev/null 2>&1
-```
+Detection is host-specific: inspect the agent's tool-call trace for an invocation of the skill under test, and count a run as triggered when it appears. The exact command depends on the agent's structured-output format.
 
 ## Train/Validation Splits
 

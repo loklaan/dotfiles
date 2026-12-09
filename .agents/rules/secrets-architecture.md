@@ -143,7 +143,7 @@ time.
 - Seed a missing key **before targets render**, preserving existing keys. A full
   apply with `jq` provisions clients in one pass; missing `jq` leaves existing
   state untouched.
-- Never put the key in argv: Claude Code/Desktop use `--header-file`; Codex and
+- Never put the key in argv: Claude Desktop uses `--header-file`; Codex and
   OpenCode carry it in config. Codex's config has a private file attribute;
   OpenCode relies on its private `.config` parent.
 

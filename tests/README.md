@@ -50,16 +50,15 @@ deno test -A --filter migrate chezmoi/src/private_dot_local/bin/executable_cw
 ## MCP catalogue
 
 `mcp-catalogue.test.sh` renders the MCPProxy config and every client projection
-(OpenCode, Claude Code, Claude Desktop, Codex, and the plugin's
-`disabled_mcps`) for darwin/linux × work/personal. Every client must get the
+(OpenCode, Claude Desktop, Codex, and the plugin's `disabled_mcps`) for
+darwin/linux × work/personal. Every client must get the
 same lane set. It checks the catalogue conditions (otter work-only, pushbullet
 only when its token resolves, and untrusted). A shim `bws` and a fake
 `bws-get-or-empty` stand in for real secret resolution. It covers machine-local
-`mcpServersLocal`/`mcpStdioServers` merging and conflicts, and that Claude Code
-keeps `projects.*.mcpServers`. It checks the Codex legacy-block migration and
-that re-rendering is stable, and that re-init carries the local tables. It also
-checks that a seeded MCPProxy key reaches every client and that a missing key
-fails closed.
+`mcpServersLocal`/`mcpStdioServers` merging and conflicts. It checks the Codex
+legacy-block migration and that re-rendering is stable, and that re-init carries
+the local tables. It also checks that a seeded MCPProxy key reaches every client
+and that a missing key fails closed.
 
 ## Skill reconcile
 
