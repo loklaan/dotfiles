@@ -187,20 +187,19 @@ Crash safety is receipt-driven:
 ## Registry reconciliation
 
 The registry lives at `--skills-path`, default `~/.agents/skills`, created 0755.
-It is authoritative: it converges to exactly the declared children.
+It is authoritative: it converges to exactly the declared skills.
 
-- Repository, filesystem and Git items become symlinks. Archive items become
-  real derived directories.
-- Undeclared children are removed. Symlinks are unlinked without being followed;
-  a non-symlink child is removed recursively.
-- `synced` and `.trash` are Claude Code's own children: reconciliation never
-  removes them and a manifest cannot claim them. The exemption match is
-  case-sensitive; the manifest claim check is case-insensitive.
-- `~/.claude/skills` and
-  `~/Library/Application Support/Otter/claude-code-user/skills` are each a
-  single symlink to the registry. OpenCode reads the registry natively and needs
-  no projection; its rules arrive as `~/.config/opencode/AGENTS.md`. No vendor
-  keeps a copy.
+- Every chezmoi-owned item — repository, Git and archive — is published as a
+  real receipt-owned directory under `<skills-path>/<id>`. Agents then read
+  files inside the roots they already allow, instead of resolving a link out to
+  the store.
+- Provider-owned filesystem items remain symlinks to their native storage; their
+  content is never copied or removed.
+- Undeclared children are removed. Symlinks are unlinked without being followed.
+  A non-symlink child is removed recursively unless a receipt owns it, in which
+  case it is verified and retired (modified output is preserved as drift).
+- OpenCode reads the registry natively; its rules arrive as
+  `~/.config/opencode/AGENTS.md`. No vendor keeps a copy.
 
 Publishing is staged and atomic: `.df-skills-link-<id>`,
 `.df-skills-archive-<id>.new` / `.old`, and `.df-skills-package-<id>-<6>`.
@@ -279,10 +278,10 @@ projected on this machine".
 
 - `df-skills` never fetches or resets a source, and never re-enters chezmoi from
   an apply hook.
-- `~/.agents/skills` converges to exactly the declared children, minus `synced`
-  and `.trash`.
-- Those two children are Claude Code's: reconciliation never removes them and a
-  manifest cannot claim them.
+- `~/.agents/skills` converges to exactly the declared skills: chezmoi-owned
+  entries are real directories, provider entries are symlinks to native storage.
+- A receipt-owned, unchanged tree is retired on opt-out; modified output is
+  preserved and reported as drift rather than deleted.
 - Git sources clone and pull the locked revision, never the ref.
 - Acquisition/materialisation → reconcile → package → observe, in one
   `run_after_install` hook; a non-zero reconcile aborts before packaging and

@@ -125,7 +125,8 @@ plugin on this machine.
 the agent I open, so behaviour and capabilities are consistent.
 
 **Why it matters:** The rules/skills are authored once under `~/.agents/` and
-published for the agent to read. A
+published for the agent to read. Chezmoi-owned skills are materialised as real
+directories, so the agent never resolves a link outside its allowed roots. A
 broken link, an unreadable skill or an unsynced skill means an agent silently
 runs without its guardrails or tooling.
 
@@ -150,7 +151,8 @@ the repository [`agents.md`](../../agents.md)):** `~/.agents/` holds the shared
    - `find ~/.agents/skills -maxdepth 1 -type l` prints nothing for
      chezmoi-owned skills.
    - PASS: each `~/.agents/skills/<id>/SKILL.md` is a regular file readable
-     directly, with no symlink hop outside `~/.agents`.
+     directly, with no symlink hop outside `~/.agents`; provider entries remain
+     symlinks to existing native targets.
 3. **A known rule is visible to each agent:** a user-wide rule (e.g.
    `~/.agents/rules/file-hosting.md`) is readable directly and is present in
    `~/.config/opencode/AGENTS.md`. Do NOT use a repo-root-only rule

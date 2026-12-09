@@ -26,7 +26,7 @@ Refer to [writing-rules.md](references/writing-rules.md)
 
 ## Sources
 
-These guides use `~/.agents/` and project `.agents/` as the canonical authoring locations. Vendor-specific directories can symlink or point there when a tool does not autoload `.agents` directly.
+These guides use `~/.agents/` and project `.agents/` as the canonical authoring locations. Vendor-specific directories may symlink or point there when a tool does not autoload `.agents` directly; this dotfiles registry materialises real files rather than linking into the source store, so an agent never resolves outside its allowed roots.
 
 These guides are derived from:
 - [Agent Skills Specification](https://agentskills.io/specification) — the open standard for agent skills

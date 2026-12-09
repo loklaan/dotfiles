@@ -58,7 +58,7 @@ Not all instructions need the same level of prescription:
 
 ### Storage Locations
 
-Skills are authored in shared `.agents` directories first. Vendor-specific skill directories should symlink or copy from there when a tool cannot autoload `.agents` directly.
+Skills are authored in shared `.agents` directories first. Vendor-specific skill directories may symlink or copy from there when a tool cannot autoload `.agents` directly. This dotfiles registry materialises real files rather than linking into the source store, so an agent never resolves a skill outside its allowed roots.
 
 | Location           | Path                                              | Scope                        |
 |--------------------|---------------------------------------------------|------------------------------|

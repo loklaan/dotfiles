@@ -153,6 +153,13 @@ export const Manifest = Struct({
   unique([...links, ...archives, ...providers.flatMap(({ items }) => items)]
     .map(({ id }) => id)));
 export type Manifest = typeof Manifest.Type;
+type FileEntry = Manifest["links"][number] | Manifest["archives"][number];
+// Every archive and every chezmoi-owned link is published as a real tree of
+// files at ~/.agents/skills/<id>. Agents resolve a symlink out of that
+// directory and then refuse the target as outside the project, so only
+// provider-owned links, which point at their native store, stay symlinks.
+const publishesTree = (entry: FileEntry) =>
+  "input" in entry || entry.owner === "chezmoi";
 const empty: Manifest = {
   schema: 2,
   registry: { ownership: "authoritative" },
@@ -1449,9 +1456,17 @@ export const packageArchiveOwned = (
 export const packageStageOwned = (name: string) =>
   /^\.df-skills-package-[A-Za-z0-9:._-]+-[A-Za-z0-9]{6}$/.test(name);
 export const packageIds = (manifest: Manifest, receipt: Receipt) =>
-  [...manifest.links, ...manifest.archives].filter((entry) =>
-    entry.package && receipt.links[entry.id]?.target === entry.target
-  ).map((entry) => entry.id).sort();
+  [...manifest.links, ...manifest.archives].filter((entry) => {
+    if (!entry.package) return false;
+    const owned = receipt.links[entry.id];
+    if (owned === undefined) return false;
+    // A pre-upgrade receipt for a chezmoi-owned skill still names the store
+    // tree it was published to, so its kind is "link" until it is migrated.
+    return publishesTree(entry)
+      ? owned.kind === "archive" ||
+        (owned.kind === "link" && owned.target === entry.target)
+      : owned.kind === "link";
+  }).map((entry) => entry.id).sort();
 export const packageAction = (
   ownership: string,
   desired: string | undefined,
@@ -1657,20 +1672,6 @@ export const linkAction = (
   if (target === undefined) return "removes";
   return owned === target && live === target ? "unchanged" : "replaces";
 };
-export const treeAction = (
-  desired: string | undefined,
-  owned: string | undefined,
-  live: string | null,
-) => {
-  if (live === null) return desired ? "creates" : "unchanged";
-  if (owned === undefined) return "blocked";
-  if (live !== owned) return "blocked";
-  return desired === undefined
-    ? "removes"
-    : desired === live
-    ? "unchanged"
-    : "replaces";
-};
 type TreeEntry = typeof OwnedTreeEntry.Type;
 type TreeSnapshot = Readonly<{
   contentDigest: string;
@@ -1770,7 +1771,6 @@ const skillText = Effect.fn(function* (root: string) {
   }
   return yield* decodeText(yield* fs.readFile(target));
 });
-type FileEntry = Manifest["links"][number] | Manifest["archives"][number];
 type Prepared = Readonly<{
   entry: FileEntry;
   snapshot: TreeSnapshot;
@@ -1929,10 +1929,15 @@ const exportedFiles = Effect.fn(function* (
   return files;
 });
 type LinkOwnership = typeof LinkReceipt.Type;
-const publicationOwnership = (prepared: Prepared): LinkOwnership =>
-  "input" in prepared.entry
+// `published` is where the entry's files live: the archive trees and
+// chezmoi-owned links publish under the registry, provider links in place.
+const publicationOwnership = (
+  prepared: Prepared,
+  published: string,
+): LinkOwnership =>
+  publishesTree(prepared.entry)
     ? {
-      target: prepared.entry.target,
+      target: published,
       contentDigest: prepared.snapshot.ownershipDigest,
       kind: "archive",
       entries: prepared.snapshot.entries,
@@ -1993,6 +1998,37 @@ const removeRegistryEntry = Effect.fn(function* (
   );
   yield* syncDirectory(root);
 });
+// Crash-recovery staging children live beside the published entries, inside
+// the registry itself, and are never declared skills.
+const reservedName = (name: string) =>
+  name.startsWith(".df-skills-link-") ||
+  name.startsWith(".df-skills-archive-");
+type ReservedChild =
+  | Readonly<{ kind: "scratch"; id: string }>
+  | Readonly<{ kind: "new" | "old"; id: string }>;
+const reservedChild = (name: string): ReservedChild | null => {
+  const scratch = ".df-skills-link-";
+  if (name.startsWith(scratch)) {
+    return { kind: "scratch", id: name.slice(scratch.length) };
+  }
+  const archive = ".df-skills-archive-";
+  for (const kind of ["new", "old"] as const) {
+    const suffix = `.${kind}`;
+    if (name.startsWith(archive) && name.endsWith(suffix)) {
+      return { kind, id: name.slice(archive.length, -suffix.length) };
+    }
+  }
+  return null;
+};
+// The registry's ownership view: saved receipts plus a crash-window
+// publication, which owns its id until the receipt records it.
+const ownershipView = (receipt: Receipt): Receipt["links"] =>
+  receipt.pendingPublication
+    ? {
+      ...receipt.links,
+      [receipt.pendingPublication.id]: receipt.pendingPublication.ownership,
+    }
+    : receipt.links;
 const publishLink = Effect.fn(function* (
   root: string,
   id: string,
@@ -2039,6 +2075,13 @@ const snapshotAt = (target: string) =>
     const info = yield* (yield* FileSystem).stat(target).pipe(absent);
     return info === null ? null : yield* snapshotTree(target);
   });
+const liveDirectory = (target: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem;
+    const info = yield* fs.stat(target).pipe(absent);
+    return info?.type === "Directory" &&
+      (yield* fs.realPath(target)) === target;
+  });
 const treeAt = (target: string) =>
   snapshotAt(target).pipe(Effect.map((tree) => tree?.ownershipDigest ?? null));
 type ArchiveOwnership = Extract<LinkOwnership, { readonly kind: "archive" }>;
@@ -2055,44 +2098,104 @@ export const classifyOwnedTree = (
     ? "partial" as const
     : "changed" as const;
 };
+// What publication would do for a tree entry, from the facts reconcile uses:
+// the receipt merged with a crash-window publication, the live child, and the
+// digests of the published path and of a legacy store target. Reconcile and
+// observation share it so `plan`/`observe` never disagree with `reconcile`.
+export const treePublicationAction = (
+  desired: string,
+  owned: LinkOwnership | undefined,
+  published: string,
+  live: RegistryEntry | null,
+  liveDigest: string | null,
+  legacyDigest: string | null,
+): "creates" | "replaces" | "removes" | "unchanged" | "blocked" => {
+  // A receipt only vouches for content at the path it names.
+  const claims = owned?.kind === "archive" && owned.target === published;
+  // A legacy receipt names the old store tree, which retirement verifies.
+  if (legacyDigest !== null && legacyDigest !== owned?.contentDigest) {
+    return "blocked";
+  }
+  if (live?.kind === "link") {
+    // Reconcile migrates a symlink that matches its receipt and refuses the
+    // rest with ChangedLink.
+    return owned !== undefined && owned.target !== live.target
+      ? "blocked"
+      : "replaces";
+  }
+  if (liveDigest !== null) {
+    if (claims && liveDigest === desired) return "unchanged";
+    // Only a receipt that names this path may replace mismatched content; the
+    // authoritative sweep replaces an unreceipted or legacy-named child.
+    return claims && liveDigest !== owned.contentDigest
+      ? "blocked"
+      : "replaces";
+  }
+  if (live?.kind === "other") return claims ? "blocked" : "replaces";
+  return "creates";
+};
+// What retirement would do for an undeclared archive-owned entry.
+export const archiveRemovalAction = (
+  owned: ArchiveOwnership,
+  live: RegistryEntry | null,
+  liveDigest: string | null,
+  legacyDigest: string | null,
+  detachedChanged: boolean,
+): "removes" | "blocked" => {
+  if (live?.kind === "link") {
+    if (live.target !== owned.target) return "blocked";
+    return legacyDigest !== null && legacyDigest !== owned.contentDigest
+      ? "blocked"
+      : "removes";
+  }
+  if (liveDigest !== null) {
+    return liveDigest === owned.contentDigest ? "removes" : "blocked";
+  }
+  if (legacyDigest !== null && legacyDigest !== owned.contentDigest) {
+    return "blocked";
+  }
+  return detachedChanged ? "blocked" : "removes";
+};
 const writeDerivedTree = (
   target: string,
   prepared: Prepared,
 ) =>
   Effect.gen(function* () {
-    if (!("input" in prepared.entry) || prepared.frontmatter === undefined) {
-      return yield* fault("ArchiveChanged", "sources");
-    }
     const fs = yield* FileSystem;
     const path = yield* PathService;
-    const root = prepared.entry.input;
-    const rootEntry = prepared.snapshot.entries.find((entry) =>
-      entry.relative === "."
+    const { entry, frontmatter } = prepared;
+    const root = "input" in entry ? entry.input : entry.target;
+    const rootEntry = prepared.snapshot.entries.find((item) =>
+      item.relative === "."
     );
     yield* fs.makeDirectory(target, { mode: rootEntry?.mode ?? 0o700 });
     yield* fs.chmod(target, rootEntry?.mode ?? 0o700);
-    for (const entry of prepared.snapshot.entries) {
-      if (entry.relative === ".") continue;
-      const output = path.join(target, entry.relative);
-      if (entry.kind === "directory") {
-        yield* fs.makeDirectory(output, { mode: entry.mode });
-        yield* fs.chmod(output, entry.mode);
+    for (const item of prepared.snapshot.entries) {
+      if (item.relative === ".") continue;
+      const output = path.join(target, item.relative);
+      if (item.kind === "directory") {
+        yield* fs.makeDirectory(output, { mode: item.mode });
+        yield* fs.chmod(output, item.mode);
         continue;
       }
-      const bytes = entry.relative === "SKILL.md"
-        ? new TextEncoder().encode(prepared.frontmatter)
-        : yield* fs.readFile(path.join(root, entry.relative));
-      if ((yield* digestBytes(bytes)) !== entry.digest) {
+      const bytes = item.relative === "SKILL.md" && frontmatter !== undefined
+        ? new TextEncoder().encode(frontmatter)
+        : yield* fs.readFile(path.join(root, item.relative));
+      if ((yield* digestBytes(bytes)) !== item.digest) {
         return yield* fault("SourceChanged", "sources");
       }
       yield* Effect.gen(function* () {
-        const file = yield* fs.open(output, { flag: "wx", mode: entry.mode });
+        const file = yield* fs.open(output, { flag: "wx", mode: item.mode });
         yield* file.writeAll(bytes);
         yield* file.sync;
       }).pipe(Effect.scoped);
-      yield* fs.chmod(output, entry.mode);
+      yield* fs.chmod(output, item.mode);
     }
-    const input = yield* snapshotTree(root, prepared.frontmatter);
+    // Git-sourced links omit `.git` from their inspected snapshot, so the
+    // re-verification must omit it too or every Git link looks changed.
+    const omitGitMetadata = !("input" in entry) &&
+      "source" in entry && entry.source?.kind === "git";
+    const input = yield* snapshotTree(root, frontmatter, omitGitMetadata);
     if (
       input.contentDigest !== prepared.snapshot.contentDigest ||
       input.ownershipDigest !== prepared.snapshot.ownershipDigest
@@ -2153,26 +2256,24 @@ const cleanupOwnedTree = Effect.fn(function* (
 const publishArchive = Effect.fn(function* (
   prepared: Prepared,
   owned: LinkOwnership | undefined,
+  published: string,
 ) {
-  if (!("input" in prepared.entry)) {
-    return yield* fault("ArchiveChanged", "sources");
-  }
   const entry = prepared.entry;
   const fs = yield* FileSystem;
   const path = yield* PathService;
-  const parent = path.dirname(entry.target);
+  const parent = path.dirname(published);
   yield* physical(parent, "Directory");
   yield* fs.makeDirectory(parent, { recursive: true, mode: 0o700 });
   const stage = path.join(parent, `.df-skills-archive-${entry.id}.new`);
   const previous = path.join(parent, `.df-skills-archive-${entry.id}.old`);
   const desired = prepared.snapshot.ownershipDigest;
   const desiredOwnership: ArchiveOwnership = {
-    target: entry.target,
+    target: published,
     contentDigest: desired,
     kind: "archive",
     entries: prepared.snapshot.entries,
   };
-  let stableDigest = yield* treeAt(entry.target);
+  let stableDigest = yield* treeAt(published);
   let stageTree = yield* snapshotAt(stage);
   let stageState = classifyOwnedTree(stageTree, desiredOwnership);
   if (stageState === "changed") {
@@ -2192,7 +2293,7 @@ const publishArchive = Effect.fn(function* (
       return yield* fault("ArchiveChanged", "sources");
     }
     if (stableDigest === null && stageState === "complete") {
-      yield* fs.rename(stage, entry.target);
+      yield* fs.rename(stage, published);
       stableDigest = desired;
       stageState = "absent";
       yield* syncDirectory(parent);
@@ -2214,10 +2315,10 @@ const publishArchive = Effect.fn(function* (
   if (stageState === "absent") {
     yield* writeDerivedTree(stage, prepared);
   }
-  if (stableDigest !== null) yield* fs.rename(entry.target, previous);
-  yield* fs.rename(stage, entry.target);
+  if (stableDigest !== null) yield* fs.rename(published, previous);
+  yield* fs.rename(stage, published);
   yield* syncDirectory(parent);
-  if ((yield* treeAt(entry.target)) !== desired) {
+  if ((yield* treeAt(published)) !== desired) {
     return yield* fault("ArchiveChanged", "sources");
   }
   if (stableDigest !== null && owned?.kind === "archive") {
@@ -2237,17 +2338,21 @@ const retireArchive = Effect.fn(function* (
   }
   const live = yield* treeAt(entry.target);
   const detached = yield* snapshotAt(previous);
-  if (classifyOwnedTree(detached, entry) === "changed") {
+  // A crash may leave the renamed tree behind; it is ours when it classifies,
+  // and finishable when it is a subset of what the receipt recorded.
+  const detachedState = classifyOwnedTree(detached, entry);
+  if (detachedState === "changed") {
     return yield* fault("ArchiveChanged", "sources");
   }
+  if (detachedState !== "absent") yield* cleanupOwnedTree(previous, entry);
   if (live !== null) {
-    if (live !== entry.contentDigest || detached !== null) {
+    if (live !== entry.contentDigest) {
       return yield* fault("ArchiveChanged", "sources");
     }
     yield* fs.rename(entry.target, previous);
     yield* syncDirectory(parent);
+    yield* cleanupOwnedTree(previous, entry);
   }
-  yield* cleanupOwnedTree(previous, entry);
 });
 const reconcileFiles = (locations: Locations) =>
   Effect.gen(function* () {
@@ -2277,65 +2382,144 @@ const reconcileFiles = (locations: Locations) =>
       if (result._tag === "Success") prepared.set(id, result.success);
       else statuses[id] = issue([result.failure.error, result.failure.message]);
     }
+    const ownedView = ownershipView(receipt);
     const desiredById = new Map(desired.map((entry) => [entry.id, entry]));
     const names = liveNames.toSorted();
     for (const name of names) {
+      const reserved = reservedChild(name);
+      // Reserved staging children have a lifecycle of their own: the sweep must
+      // not wedge an id by leaving scratch behind, nor delete an `.old` that a
+      // receipt still needs to finish retiring.
+      if (reserved) {
+        const wanted = desiredById.get(reserved.id);
+        if (wanted !== undefined) {
+          // Publication owns a declared id's staging; the sweep only removes
+          // what no publication path can consume.
+          const live = yield* registryEntry(locations.skillsPath, name, names);
+          if (live === null) continue;
+          const adoptable = reserved.kind === "scratch"
+            ? !publishesTree(wanted) && live.kind === "link" &&
+              live.target === wanted.target
+            : publishesTree(wanted);
+          if (!adoptable) {
+            yield* removeRegistryEntry(locations.skillsPath, name, live);
+          }
+          continue;
+        }
+        if (reserved.kind === "old" && Object.hasOwn(ownedView, reserved.id)) {
+          continue;
+        }
+        const live = yield* registryEntry(locations.skillsPath, name, names);
+        if (live !== null) {
+          yield* removeRegistryEntry(locations.skillsPath, name, live);
+        }
+        continue;
+      }
+      if (reservedName(name)) continue;
       const live = yield* registryEntry(locations.skillsPath, name, names);
       if (live === null) continue;
       const wanted = desiredById.get(name);
       if (wanted === undefined) {
+        // An owned child is verified and retired by the removal branch.
+        if (Object.hasOwn(ownedView, name)) continue;
         yield* removeRegistryEntry(locations.skillsPath, name, live);
-      } else if (prepared.has(name) && live.kind === "other") {
-        yield* removeRegistryEntry(locations.skillsPath, name, live);
+        continue;
       }
+      if (!prepared.has(name) || live.kind !== "other") continue;
+      // A directory the receipt already claims as the published tree is left
+      // for publication to verify, so reapply never rewrites it.
+      const owned = ownedView[name];
+      if (
+        publishesTree(wanted) && owned?.kind === "archive" &&
+        owned.target === `${locations.skillsPath}/${name}` &&
+        (yield* liveDirectory(owned.target))
+      ) continue;
+      yield* removeRegistryEntry(locations.skillsPath, name, live);
     }
     for (const entry of desired) {
       if (Object.hasOwn(statuses, entry.id)) continue;
-      const pending = receipt.pendingPublication?.id === entry.id
+      const expected = prepared.get(entry.id);
+      const tree = publishesTree(entry);
+      const published = tree
+        ? `${locations.skillsPath}/${entry.id}`
+        : entry.target;
+      // A pending ownership from the pre-materialisation model targets the
+      // store, not the registry. Ignore it in the canonical check so an
+      // interrupted legacy publish does not wedge the migration; the publish
+      // below rewrites it.
+      const pending = receipt.pendingPublication?.id === entry.id &&
+          receipt.pendingPublication.ownership.target === published
         ? receipt.pendingPublication.ownership
         : undefined;
-      const prior = receipt.links[entry.id] ?? pending;
-      const expected = prepared.get(entry.id);
+      const prior = ownedView[entry.id];
       if (
         pending &&
         (!expected ||
-          canonical(pending) !== canonical(publicationOwnership(expected)))
+          canonical(pending) !==
+            canonical(publicationOwnership(expected, published)))
       ) {
         statuses[entry.id] = issue("ArchiveChanged");
         continue;
       }
-      const observed = yield* liveLink(`${locations.skillsPath}/${entry.id}`)
-        .pipe(Effect.result);
-      if (observed._tag === "Failure") {
-        statuses[entry.id] = issue(prior ? "ChangedLink" : "UnownedLink");
-      }
-      if (prior && prior.kind !== ("input" in entry ? "archive" : "link")) {
+      // A receipt that already names the published path must agree with it.
+      if (
+        prior && prior.target === published &&
+        prior.kind !== (tree ? "archive" : "link")
+      ) {
         statuses[entry.id] = issue("ArchiveChanged");
+        continue;
       }
+      if (!tree) continue;
+      // The registry now holds a real tree; migrate the legacy link child.
+      const live = yield* registryEntry(
+        locations.skillsPath,
+        entry.id,
+        liveNames,
+      );
+      if (live?.kind !== "link") continue;
+      if (prior && prior.target !== live.target) {
+        statuses[entry.id] = issue("ChangedLink");
+        continue;
+      }
+      // A legacy archive receipt names the old store tree. Verify it before
+      // the link goes: a tampered old publication is preserved with its link.
+      if (
+        prior?.kind === "archive" && "input" in entry &&
+        prior.target === entry.target
+      ) {
+        const oldDigest = yield* treeAt(prior.target);
+        if (oldDigest !== null && oldDigest !== prior.contentDigest) {
+          statuses[entry.id] = issue("ArchiveChanged");
+          continue;
+        }
+      }
+      yield* fs.remove(published);
+      yield* syncDirectory(locations.skillsPath);
     }
     const save = (next: Receipt) =>
       writeReceipt(locations.stateDir, next).pipe(
         Effect.tap(() => Effect.sync(() => receipt = next)),
       );
-    const publicationOwned = receipt.pendingPublication
-      ? {
-        ...receipt.links,
-        [receipt.pendingPublication.id]: receipt.pendingPublication.ownership,
-      }
-      : receipt.links;
     for (
-      const { id, desired: entry, owned } of inventory(
-        desired,
-        publicationOwned,
-      )
+      const { id, desired: entry, owned } of inventory(desired, ownedView)
     ) {
       if (Object.hasOwn(statuses, id)) continue;
       statuses[id] = yield* Effect.gen(function* () {
         let prior = owned;
         if (!entry) {
           if (!prior) return true as const;
-          yield* removeLink(locations.skillsPath, id, prior);
-          if (prior.kind === "archive") yield* retireArchive(prior, id);
+          if (prior.kind === "link") {
+            yield* removeLink(locations.skillsPath, id, prior);
+          } else {
+            // A legacy archive child is a symlink into the old store tree; it
+            // must go before that tree is retired.
+            const live = yield* registryEntry(locations.skillsPath, id, names);
+            if (live?.kind === "link" && live.target === prior.target) {
+              yield* fs.remove(`${locations.skillsPath}/${id}`);
+              yield* syncDirectory(locations.skillsPath);
+            }
+            yield* retireArchive(prior, id);
+          }
           yield* save({
             ...receipt,
             pendingPublication: null,
@@ -2347,28 +2531,28 @@ const reconcileFiles = (locations: Locations) =>
         }
         const next = prepared.get(id);
         if (!next) return yield* fault("TreeInvalid", "sources");
-        const ownership = publicationOwnership(next);
+        const tree = publishesTree(entry);
+        const published = tree ? `${locations.skillsPath}/${id}` : entry.target;
+        const ownership = publicationOwnership(next, published);
+        // A legacy archive receipt still names the old store tree, which is
+        // retired only after the registry receipt records the new publication.
+        const legacy = prior?.kind === "archive" && "input" in entry &&
+            prior.target === entry.target
+          ? prior
+          : undefined;
         if (!prior) {
           const path = yield* PathService;
-          if ("input" in entry) {
-            const parent = path.dirname(entry.target);
-            if ((yield* treeAt(entry.target)) !== null) {
+          if (tree) {
+            // Staging is validated by publication itself: it adopts a complete
+            // stage, cleans a partial one and faults on foreign content.
+            if ((yield* treeAt(published)) !== null) {
               return yield* fault("ArchiveChanged", "registry");
-            }
-            for (const suffix of ["new", "old"]) {
-              const staged = path.join(
-                parent,
-                `.df-skills-archive-${id}.${suffix}`,
-              );
-              if ((yield* snapshotAt(staged)) !== null) {
-                return yield* fault("ArchiveChanged", "registry");
-              }
             }
           } else {
             const staged = yield* liveLink(
               path.join(locations.skillsPath, `.df-skills-link-${id}`),
             ).pipe(Effect.result);
-            if (staged._tag === "Failure" || staged.success !== null) {
+            if (staged._tag === "Failure") {
               return yield* fault("UnownedLink", "registry");
             }
           }
@@ -2378,13 +2562,16 @@ const reconcileFiles = (locations: Locations) =>
           });
           prior = ownership;
         }
-        if ("input" in entry) yield* publishArchive(next, prior);
-        yield* publishLink(locations.skillsPath, id, entry.target, owned);
+        if (tree) yield* publishArchive(next, prior, published);
+        else yield* publishLink(locations.skillsPath, id, entry.target, owned);
         yield* save({
           ...receipt,
           pendingPublication: null,
           links: { ...receipt.links, [id]: ownership },
         });
+        // The receipt now records the registry publication, so a second run
+        // can finish the cleanup if this retirement faults.
+        if (legacy) yield* retireArchive(legacy, id);
         return true as const;
       }).pipe(guarded("registry"), Effect.catch(Effect.succeed));
     }
@@ -2669,15 +2856,7 @@ function* inspectState(active: Active, locations: Locations) {
     "creates" | "replaces" | "removes" | "unchanged",
     string[]
   > = { creates: [], replaces: [], removes: [], unchanged: [] };
-  const linkItems = inventory(
-    files,
-    receipt.pendingPublication
-      ? {
-        ...receipt.links,
-        [receipt.pendingPublication.id]: receipt.pendingPublication.ownership,
-      }
-      : receipt.links,
-  );
+  const linkItems = inventory(files, ownershipView(receipt));
   const registryChecks = new Map<string | null, Status>();
   const stale = receiptStatus(receipt, manifestDigest);
   if (stale) registryChecks.set(null, stale);
@@ -2688,6 +2867,7 @@ function* inspectState(active: Active, locations: Locations) {
       : (yield* fs.readDirectory(locations.skillsPath)).toSorted();
     const desiredIds = new Set(files.map((entry) => entry.id));
     for (const name of names) {
+      if (reservedName(name)) continue;
       if (!desiredIds.has(name)) {
         links.removes.push(name);
       }
@@ -2699,17 +2879,25 @@ function* inspectState(active: Active, locations: Locations) {
         continue;
       }
       const live = yield* registryEntry(locations.skillsPath, id, names);
-      const action = live?.kind === "other"
-        ? desired ? "replaces" : "removes"
-        : linkAction(desired?.target, owned?.target, live?.target ?? null);
-      if (desired && "input" in desired) {
+      const published = `${locations.skillsPath}/${id}`;
+      if (desired && publishesTree(desired)) {
         const inspected = yield* Effect.gen(function* () {
-          const prepared = yield* prepareArchive(desired);
-          const liveDigest = yield* treeAt(desired.target);
-          return treeAction(
+          const prepared = yield* inspectFileEntry(desired);
+          // Reading a digest through a legacy symlink would follow it out of
+          // the registry, so the symlink case is decided without one.
+          const liveDigest = live?.kind === "link"
+            ? null
+            : yield* treeAt(published);
+          const legacyDigest = owned !== undefined && owned.target !== published
+            ? yield* treeAt(owned.target)
+            : null;
+          return treePublicationAction(
             prepared.snapshot.ownershipDigest,
-            owned?.kind === "archive" ? owned.contentDigest : undefined,
+            owned,
+            published,
+            live,
             liveDigest,
+            legacyDigest,
           );
         }).pipe(guarded("registry"), Effect.result);
         if (inspected._tag === "Failure") {
@@ -2725,7 +2913,44 @@ function* inspectState(active: Active, locations: Locations) {
         } else {
           links[tree].push(id);
         }
-      } else links[action].push(id);
+        continue;
+      }
+      if (!desired && owned?.kind === "archive") {
+        const inspected = yield* Effect.gen(function* () {
+          const liveDigest = live?.kind === "other"
+            ? yield* treeAt(published)
+            : null;
+          const legacyDigest = owned.target === published
+            ? null
+            : yield* treeAt(owned.target);
+          const detached = yield* snapshotAt(
+            `${path.dirname(owned.target)}/.df-skills-archive-${id}.old`,
+          );
+          return archiveRemovalAction(
+            owned,
+            live,
+            liveDigest,
+            legacyDigest,
+            detached !== null &&
+              classifyOwnedTree(detached, owned) === "changed",
+          );
+        }).pipe(guarded("registry"), Effect.result);
+        if (inspected._tag === "Failure") {
+          registryChecks.set(
+            id,
+            issue([inspected.failure.error, inspected.failure.message]),
+          );
+        } else if (inspected.success === "blocked") {
+          registryChecks.set(id, issue("ArchiveChanged"));
+        } else {
+          links.removes.push(id);
+        }
+        continue;
+      }
+      const action = live?.kind === "other"
+        ? desired ? "replaces" : "removes"
+        : linkAction(desired?.target, owned?.target, live?.target ?? null);
+      links[action].push(id);
     }
     const blocked = [...registryChecks.values()][0];
     if (blocked) return blocked;
@@ -4088,17 +4313,101 @@ Deno.test("logical collision keys fold case and Unicode compatibility", () => {
     ["Repo", "repo"],
   ]);
 });
-const treeActions = [
-  [hash, undefined, null, "creates"],
-  ["b".repeat(64), hash, hash, "replaces"],
-  [undefined, hash, hash, "removes"],
-  [hash, hash, hash, "unchanged"],
-  ["b".repeat(64), hash, "c".repeat(64), "blocked"],
-  [hash, undefined, hash, "blocked"],
+const publishedPath = "/registry/repo";
+const lag = "b".repeat(64), other = "c".repeat(64);
+const claim = {
+  target: publishedPath,
+  contentDigest: hash,
+  kind: "archive" as const,
+  entries: [],
+};
+const legacyLink = {
+  target: "/store/repo",
+  contentDigest: hash,
+  kind: "link" as const,
+};
+const legacyArchive = { ...claim, target: "/store/repo" };
+const tree = { kind: "other" } as const;
+const storeLink = { kind: "link", target: "/store/repo" } as const;
+const publicationCases = [
+  // A live tree matching the desired content is unchanged even when the
+  // receipt digest lags behind it.
+  [hash, { ...claim, contentDigest: lag }, tree, hash, null, "unchanged"],
+  // A receipt that names the published path may replace what it recorded.
+  [hash, { ...claim, contentDigest: lag }, tree, lag, null, "replaces"],
+  // Mismatched content off the receipt's record is preserved.
+  [hash, claim, tree, other, null, "blocked"],
+  // The authoritative sweep replaces an unreceipted or legacy-named child.
+  [hash, undefined, tree, other, null, "replaces"],
+  [hash, legacyLink, tree, hash, null, "replaces"],
+  [hash, legacyArchive, tree, hash, null, "replaces"],
+  // A legacy symlink is migrated; one the receipt does not name is refused.
+  [hash, legacyLink, storeLink, null, hash, "replaces"],
+  [hash, claim, { kind: "link", target: "/elsewhere" }, null, null, "blocked"],
+  // A non-directory child is never adopted over a receipt.
+  [hash, claim, tree, null, null, "blocked"],
+  [hash, undefined, tree, null, null, "replaces"],
+  [hash, claim, null, null, null, "creates"],
+  // An absent child still retires a legacy store tree under verification.
+  [hash, legacyArchive, null, null, other, "blocked"],
 ] as const;
-for (const [desired, owned, live, action] of treeActions) {
-  Deno.test(`tree ownership ${desired}/${owned}/${live}`, () =>
-    assert.equal(treeAction(desired, owned, live), action));
+for (
+  const [desired, owned, live, liveDigest, legacyDigest, action]
+    of publicationCases
+) {
+  Deno.test(
+    `tree publication ${desired.slice(0, 4)}/${owned?.kind}/${
+      live?.kind ?? "absent"
+    }/${liveDigest?.slice(0, 4)}/${legacyDigest?.slice(0, 4)}`,
+    () =>
+      assert.equal(
+        treePublicationAction(
+          desired,
+          owned,
+          publishedPath,
+          live,
+          liveDigest,
+          legacyDigest,
+        ),
+        action,
+      ),
+  );
+}
+const removalCases = [
+  [claim, tree, hash, null, false, "removes"],
+  [claim, tree, other, null, false, "blocked"],
+  [legacyArchive, storeLink, null, hash, false, "removes"],
+  [
+    legacyArchive,
+    { kind: "link", target: "/elsewhere" },
+    null,
+    hash,
+    false,
+    "blocked",
+  ],
+  [legacyArchive, null, null, other, false, "blocked"],
+  [claim, null, null, null, true, "blocked"],
+  [claim, null, null, null, false, "removes"],
+] as const;
+for (
+  const [owned, live, liveDigest, legacyDigest, changed, action] of removalCases
+) {
+  Deno.test(
+    `archive removal ${owned.kind}/${live?.kind ?? "absent"}/${
+      liveDigest?.slice(0, 4)
+    }/${legacyDigest?.slice(0, 4)}/${changed}`,
+    () =>
+      assert.equal(
+        archiveRemovalAction(
+          owned,
+          live,
+          liveDigest,
+          legacyDigest,
+          changed,
+        ),
+        action,
+      ),
+  );
 }
 Deno.test("receipt binds file-backed ownership to exact tree content", () => {
   const fixture = receiptFixture();
@@ -4392,6 +4701,12 @@ Deno.test("package eligibility is explicit, file-backed, and receipt-owned", asy
     ...receipt,
     links: {
       ...receipt.links,
+      repo: {
+        target: "/store/repo",
+        contentDigest: hash,
+        kind: "archive" as const,
+        entries: [],
+      },
       archive: {
         target: "/store/archive",
         contentDigest: hash,
@@ -4402,6 +4717,26 @@ Deno.test("package eligibility is explicit, file-backed, and receipt-owned", asy
   };
   assert.deepEqual(packageIds(manifest, owned), ["archive", "repo"]);
   assert.deepEqual(packageIds(manifest, { ...owned, links: {} }), []);
+  // A pre-upgrade receipt still names the store tree it published to, and
+  // stays eligible until the registry publication is recorded.
+  const legacy = {
+    ...receipt,
+    links: {
+      repo: {
+        target: "/store/repo",
+        contentDigest: hash,
+        kind: "link" as const,
+      },
+    },
+  };
+  assert.deepEqual(packageIds(manifest, legacy), ["repo"]);
+  assert.deepEqual(
+    packageIds(manifest, {
+      ...legacy,
+      links: { repo: { ...legacy.links.repo, target: "/store/elsewhere" } },
+    }),
+    [],
+  );
 });
 const packageActions = [
   ["authoritative", hash, undefined, null, "create"],
@@ -4594,9 +4929,15 @@ type PackageResult = Readonly<{
   removed: number;
 }>;
 type PackageInspection = Readonly<{
-  plan: Readonly<{ packages: PackagePlan }>;
+  plan: Readonly<{
+    links: Readonly<
+      Record<"creates" | "replaces" | "removes" | "unchanged", string[]>
+    >;
+    packages: PackagePlan;
+  }>;
   observation: Readonly<{
     packages: ReturnType<typeof renderStatus>;
+    registry: ReturnType<typeof renderStatus>;
     healthy: boolean;
   }>;
 }>;
@@ -4606,11 +4947,16 @@ type RegistryFixtureContext = Readonly<{
   package: () => Promise<PackageResult>;
   packageResult: () => Promise<Result.Result<PackageResult, BoundaryCause>>;
   reconcile: () => Promise<unknown>;
-  reconcileResult: () => Promise<Result.Result<unknown, BoundaryCause>>;
+  reconcileResult: () => Promise<
+    Result.Result<{ readonly statuses: Record<string, Status> }, BoundaryCause>
+  >;
   run: <Value, Error>(
     effect: Effect.Effect<Value, Error, RuntimeDependencies>,
   ) => Promise<Value>;
-  writeManifest: (links: Manifest["links"]) => Promise<void>;
+  writeManifest: (
+    links: Manifest["links"],
+    archives?: Manifest["archives"],
+  ) => Promise<void>;
 }>;
 const directoryNames = async (target: string) => {
   const names: string[] = [];
@@ -4643,12 +4989,15 @@ const withRegistryFixture = async (
     await Deno.writeTextFile(`${stateDir}/operation.lock`, "", {
       mode: 0o600,
     });
-    const writeManifest = async (links: Manifest["links"]) => {
+    const writeManifest = async (
+      links: Manifest["links"],
+      archives: Manifest["archives"] = [],
+    ) => {
       const manifest: Manifest = {
         schema: 2,
         registry: { ownership: "authoritative" },
         links,
-        archives: [],
+        archives,
         providers: [],
       };
       await Deno.writeTextFile(locations.manifest, canonical(manifest), {
@@ -4709,27 +5058,112 @@ const fixtureLink = (
   source: { kind: "repository" },
   package: selected,
 });
+// A lock-verified archive entry whose acquisition receipt agrees with it.
+const fixtureArchive = async (
+  locations: Locations,
+  run: RegistryFixtureContext["run"],
+) => {
+  const input = `${locations.stateDir}/inputs/.inputs/archive`;
+  await Deno.mkdir(input, { recursive: true });
+  await Deno.writeTextFile(
+    `${input}/SKILL.md`,
+    "---\nname: archive\ndescription: fixture\n---\n",
+  );
+  const snapshot = await run(snapshotTree(input));
+  const lock = {
+    algorithm: "sha256" as const,
+    checksum: hash,
+    contentDigest: await run(
+      digestBytes(JSON.stringify([["archive", snapshot.contentDigest]])),
+    ),
+    ref: "b".repeat(40),
+  };
+  const receipts = `${locations.stateDir}/inputs/.inputs/.receipts`;
+  await Deno.mkdir(receipts, { recursive: true });
+  const acquisition = `${receipts}/archive.json`;
+  await Deno.writeTextFile(
+    acquisition,
+    JSON.stringify({
+      schema: 1,
+      sourceId: "fixture",
+      ...lock,
+    }),
+    { mode: 0o600 },
+  );
+  await Deno.chmod(acquisition, 0o600);
+  return {
+    entry: {
+      id: "archive",
+      input,
+      target: `${locations.stateDir}/store/archive`,
+      package: false,
+      lock,
+      transforms: [],
+    } as Manifest["archives"][number],
+    store: `${locations.stateDir}/store/archive`,
+    skill: "---\nname: archive\ndescription: fixture\n---\n",
+  };
+};
+// The pre-upgrade publication: a real tree in the store, linked into the
+// registry, recorded by an archive receipt that still names the store.
+const legacyStorePublication = async (
+  locations: Locations,
+  run: RegistryFixtureContext["run"],
+  archive: Awaited<ReturnType<typeof fixtureArchive>>,
+  tampered = false,
+) => {
+  const { entry, store, skill } = archive;
+  const published = `${locations.skillsPath}/archive`;
+  await Deno.mkdir(store, { recursive: true });
+  await Deno.writeTextFile(`${store}/SKILL.md`, skill, { mode: 0o644 });
+  await Deno.chmod(store, 0o700);
+  const snapshot = await run(snapshotTree(store));
+  await Deno.symlink(store, published);
+  if (tampered) {
+    await Deno.writeTextFile(
+      `${store}/SKILL.md`,
+      "---\nname: archive\ndescription: tampered\n---\n",
+    );
+  }
+  const active = await run(Effect.gen(() => loadActive(locations)));
+  await run(writeReceipt(locations.stateDir, {
+    ...unowned(active.manifestDigest ?? hash),
+    links: {
+      archive: {
+        target: store,
+        contentDigest: snapshot.ownershipDigest,
+        kind: "archive",
+        entries: snapshot.entries,
+      },
+    },
+  }));
+  return { entry, published, store };
+};
 Deno.test({
-  name: "authoritative registry creates fresh links and keeps reapply stable",
+  name: "authoritative registry publishes fresh trees and keeps reapply stable",
   ignore: !filesystemIntegration,
   fn: async () => {
-    await withRegistryFixture(async ({ locations, reconcile }) => {
+    await withRegistryFixture(async ({ inspect, locations, reconcile }) => {
       await reconcile();
-      const first = await Deno.lstat(`${locations.skillsPath}/desired`);
+      const published = `${locations.skillsPath}/desired`;
+      const first = await Deno.lstat(published);
       await reconcile();
-      const second = await Deno.lstat(`${locations.skillsPath}/desired`);
-      assert.equal(
-        await Deno.readLink(`${locations.skillsPath}/desired`),
-        `${locations.stateDir}/source`,
-      );
+      const second = await Deno.lstat(published);
+      assert.equal(first.isDirectory, true);
+      assert.equal(first.isSymlink, false);
       assert.equal(second.ino, first.ino);
+      assert.equal(
+        await Deno.readTextFile(`${published}/SKILL.md`),
+        "---\nname: desired\ndescription: fixture\n---\n",
+      );
       const receipt = JSON.parse(
         await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
       );
-      assert.equal(
-        receipt.links.desired.target,
-        `${locations.stateDir}/source`,
-      );
+      assert.equal(receipt.links.desired.target, published);
+      assert.equal(receipt.links.desired.kind, "archive");
+      const observed = await inspect();
+      assert.equal(observed.observation.registry.healthy, true);
+      assert.equal(observed.observation.healthy, true);
     });
   },
 });
@@ -5190,7 +5624,7 @@ Deno.test({
   },
 });
 Deno.test({
-  name: "authoritative registry replaces a wrong desired symlink",
+  name: "authoritative registry replaces a stray desired symlink with its tree",
   ignore: !filesystemIntegration,
   fn: async () => {
     await withRegistryFixture(async ({ locations, reconcile }) => {
@@ -5198,10 +5632,14 @@ Deno.test({
       await Deno.mkdir(wrong);
       await Deno.symlink(wrong, `${locations.skillsPath}/desired`);
       await reconcile();
+      const published = await Deno.lstat(`${locations.skillsPath}/desired`);
+      assert.equal(published.isDirectory, true);
+      assert.equal(published.isSymlink, false);
       assert.equal(
-        await Deno.readLink(`${locations.skillsPath}/desired`),
-        `${locations.stateDir}/source`,
+        await Deno.readTextFile(`${locations.skillsPath}/desired/SKILL.md`),
+        "---\nname: desired\ndescription: fixture\n---\n",
       );
+      assert.deepEqual(await directoryNames(wrong), []);
     });
   },
 });
@@ -5214,38 +5652,522 @@ Deno.test({
       await Deno.mkdir(desired);
       await Deno.writeTextFile(`${desired}/legacy`, "remove");
       await reconcile();
-      assert.equal(
-        await Deno.readLink(desired),
-        `${locations.stateDir}/source`,
-      );
+      const published = await Deno.lstat(desired);
+      assert.equal(published.isDirectory, true);
+      assert.equal(published.isSymlink, false);
       await assert.rejects(() => Deno.lstat(`${desired}/legacy`));
-    });
-  },
-});
-Deno.test({
-  name:
-    "authoritative registry rebuilds an exact legacy link without a receipt",
-  ignore: !filesystemIntegration,
-  fn: async () => {
-    await withRegistryFixture(async ({ locations, reconcile }) => {
-      const link = `${locations.skillsPath}/desired`;
-      await Deno.symlink(`${locations.stateDir}/source`, link);
-      const legacy = await Deno.lstat(link);
-      await reconcile();
-      const rebuilt = await Deno.lstat(link);
-      assert.notEqual(rebuilt.ino, legacy.ino);
+      assert.equal(
+        await Deno.readTextFile(`${desired}/SKILL.md`),
+        "---\nname: desired\ndescription: fixture\n---\n",
+      );
       const receipt = JSON.parse(
         await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
       );
+      assert.equal(receipt.links.desired.kind, "archive");
+    });
+  },
+});
+Deno.test({
+  name: "authoritative registry converts a legacy link into its published tree",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(async ({ locations, reconcile }) => {
+      const published = `${locations.skillsPath}/desired`;
+      await Deno.symlink(`${locations.stateDir}/source`, published);
+      const legacy = await Deno.lstat(published);
+      await reconcile();
+      const rebuilt = await Deno.lstat(published);
+      assert.notEqual(rebuilt.ino, legacy.ino);
+      assert.equal(rebuilt.isDirectory, true);
+      assert.equal(rebuilt.isSymlink, false);
       assert.equal(
-        receipt.links.desired.target,
-        `${locations.stateDir}/source`,
+        await Deno.readTextFile(`${published}/SKILL.md`),
+        "---\nname: desired\ndescription: fixture\n---\n",
+      );
+      const receipt = JSON.parse(
+        await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+      );
+      assert.equal(receipt.links.desired.kind, "archive");
+      assert.equal(receipt.links.desired.target, published);
+    });
+  },
+});
+for (const legacyKind of ["link", "archive"] as const) {
+  Deno.test({
+    name:
+      `authoritative registry migrates a legacy ${legacyKind} receipt to a tree`,
+    ignore: !filesystemIntegration,
+    fn: async () => {
+      await withRegistryFixture(async ({ locations, reconcile, run }) => {
+        const source = `${locations.stateDir}/source`;
+        const published = `${locations.skillsPath}/desired`;
+        await Deno.symlink(source, published);
+        const active = await run(Effect.gen(() => loadActive(locations)));
+        await run(writeReceipt(locations.stateDir, {
+          ...unowned(active.manifestDigest ?? hash),
+          links: {
+            desired: legacyKind === "link"
+              ? { target: source, contentDigest: hash, kind: "link" }
+              : {
+                target: source,
+                contentDigest: hash,
+                kind: "archive",
+                entries: [],
+              },
+          },
+        }));
+
+        await reconcile();
+
+        const migrated = await Deno.lstat(published);
+        assert.equal(migrated.isDirectory, true);
+        assert.equal(migrated.isSymlink, false);
+        assert.deepEqual(await directoryNames(locations.skillsPath), [
+          "desired",
+        ]);
+        assert.equal(
+          await Deno.readTextFile(`${published}/SKILL.md`),
+          "---\nname: desired\ndescription: fixture\n---\n",
+        );
+        const receipt = JSON.parse(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+        );
+        assert.equal(receipt.links.desired.kind, "archive");
+        assert.equal(receipt.links.desired.target, published);
+      });
+    },
+  });
+}
+Deno.test({
+  name:
+    "a removed id keeps its tampered published tree and faults ArchiveChanged",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcile, reconcileResult, writeManifest }) => {
+        await reconcile();
+        const published = `${locations.skillsPath}/desired`;
+        const tampered = "---\nname: desired\ndescription: tampered\n---\n";
+        await Deno.writeTextFile(`${published}/SKILL.md`, tampered);
+        await writeManifest([]);
+        const receipt = await Deno.readTextFile(
+          `${locations.stateDir}/receipt.json`,
+        );
+
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const result = await reconcileResult();
+          assert.equal(result._tag, "Success");
+          if (result._tag !== "Success") return;
+          const status = result.success.statuses.desired;
+          assert.equal(typeof status, "object");
+          assert.equal(
+            typeof status === "object" && status !== null
+              ? status.error
+              : status,
+            "ArchiveChanged",
+          );
+        }
+
+        assert.equal(
+          await Deno.readTextFile(`${published}/SKILL.md`),
+          tampered,
+        );
+        assert.equal((await Deno.lstat(published)).isDirectory, true);
+        assert.equal(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+          receipt,
+        );
+      },
+    );
+  },
+});
+Deno.test({
+  name: "a crash-window pending publication is adopted, not rebuilt",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(async ({ locations, reconcile, run }) => {
+      await reconcile();
+      const published = `${locations.skillsPath}/desired`;
+      const receipt = JSON.parse(
+        await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+      );
+      const ownership = receipt.links.desired;
+      await run(writeReceipt(locations.stateDir, {
+        ...receipt,
+        links: {},
+        pendingPublication: { id: "desired", ownership },
+      }));
+      const before = await Deno.lstat(published);
+
+      await reconcile();
+
+      const after = await Deno.lstat(published);
+      assert.equal(after.ino, before.ino);
+      const final = JSON.parse(
+        await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+      );
+      assert.equal(final.pendingPublication, null);
+      assert.deepEqual(final.links.desired, ownership);
+      assert.equal(
+        await Deno.readTextFile(`${published}/SKILL.md`),
+        "---\nname: desired\ndescription: fixture\n---\n",
       );
     });
   },
 });
 Deno.test({
-  name: "authoritative registry removes declared links after intent removal",
+  name: "stale staging for an absent id is cleaned so it can be re-added",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcile, writeManifest }) => {
+        await reconcile();
+        await writeManifest([]);
+        await reconcile();
+        assert.deepEqual(await directoryNames(locations.skillsPath), []);
+        await Deno.mkdir(
+          `${locations.skillsPath}/.df-skills-archive-desired.new`,
+        );
+        await Deno.mkdir(
+          `${locations.skillsPath}/.df-skills-archive-desired.old`,
+        );
+        await Deno.symlink(
+          `${locations.stateDir}/source`,
+          `${locations.skillsPath}/.df-skills-link-desired`,
+        );
+
+        await reconcile();
+
+        assert.deepEqual(await directoryNames(locations.skillsPath), []);
+        await writeManifest([fixtureLink(locations, false)]);
+        await reconcile();
+        assert.deepEqual(await directoryNames(locations.skillsPath), [
+          "desired",
+        ]);
+        const published = await Deno.lstat(`${locations.skillsPath}/desired`);
+        assert.equal(published.isDirectory, true);
+        assert.equal(published.isSymlink, false);
+      },
+    );
+  },
+});
+Deno.test({
+  name: "stale archive staging is cleaned for a declared link id",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcile, writeManifest }) => {
+        const native = `${locations.stateDir}/native`;
+        await Deno.mkdir(native, { mode: 0o755 });
+        await Deno.writeTextFile(
+          `${native}/SKILL.md`,
+          "---\nname: native\ndescription: fixture\n---\n",
+        );
+        await writeManifest([
+          { id: "native", target: native, owner: "provider", package: false },
+        ]);
+        for (const suffix of ["new", "old"]) {
+          await Deno.mkdir(
+            `${locations.skillsPath}/.df-skills-archive-native.${suffix}`,
+          );
+        }
+        // A tree's staging name is meaningless for a link entry.
+        await Deno.mkdir(`${locations.skillsPath}/.df-skills-link-native`);
+
+        await reconcile();
+
+        assert.deepEqual(await directoryNames(locations.skillsPath), [
+          "native",
+        ]);
+        assert.equal(
+          await Deno.readLink(`${locations.skillsPath}/native`),
+          native,
+        );
+      },
+    );
+  },
+});
+Deno.test({
+  name: "a legacy archive is migrated and its store tree retired",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcile, run, writeManifest }) => {
+        const archive = await fixtureArchive(locations, run);
+        const { entry, published, store } = await legacyStorePublication(
+          locations,
+          run,
+          archive,
+        );
+        await writeManifest([], [entry]);
+
+        await reconcile();
+
+        const migrated = await Deno.lstat(published);
+        assert.equal(migrated.isDirectory, true);
+        assert.equal(migrated.isSymlink, false);
+        await assert.rejects(() => Deno.lstat(store));
+        const receipt = JSON.parse(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+        );
+        assert.equal(receipt.links.archive.kind, "archive");
+        assert.equal(receipt.links.archive.target, published);
+        assert.deepEqual(await directoryNames(locations.skillsPath), [
+          "archive",
+        ]);
+        assert.equal(
+          await Deno.readTextFile(`${published}/SKILL.md`),
+          archive.skill,
+        );
+      },
+    );
+  },
+});
+Deno.test({
+  name: "a tampered legacy store tree preserves both publications",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcileResult, run, writeManifest }) => {
+        const archive = await fixtureArchive(locations, run);
+        const { entry, published, store } = await legacyStorePublication(
+          locations,
+          run,
+          archive,
+          true,
+        );
+        await writeManifest([], [entry]);
+        const receipt = await Deno.readTextFile(
+          `${locations.stateDir}/receipt.json`,
+        );
+
+        const result = await reconcileResult();
+
+        assert.equal(result._tag, "Success");
+        if (result._tag !== "Success") return;
+        const status = result.success.statuses.archive;
+        assert.equal(typeof status, "object");
+        assert.equal(
+          typeof status === "object" && status !== null ? status.error : status,
+          "ArchiveChanged",
+        );
+        assert.equal((await Deno.lstat(published)).isSymlink, true);
+        assert.equal(await Deno.readLink(published), store);
+        assert.equal(
+          await Deno.readTextFile(`${store}/SKILL.md`),
+          "---\nname: archive\ndescription: tampered\n---\n",
+        );
+        assert.equal(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+          receipt,
+        );
+      },
+    );
+  },
+});
+Deno.test({
+  name: "observe recommends replacement for a legacy receipt over a tree",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ inspect, locations, reconcile, run }) => {
+        await reconcile();
+        const receipt = JSON.parse(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+        );
+        await run(writeReceipt(locations.stateDir, {
+          ...receipt,
+          links: {
+            desired: {
+              target: `${locations.stateDir}/source`,
+              contentDigest: receipt.links.desired.contentDigest,
+              kind: "link",
+            },
+          },
+        }));
+
+        const observed = await inspect();
+
+        assert.deepEqual(observed.plan.links.replaces, ["desired"]);
+        assert.deepEqual(observed.plan.links.removes, []);
+        assert.deepEqual(observed.plan.links.unchanged, []);
+      },
+    );
+  },
+});
+Deno.test({
+  name: "observe refuses a published symlink the receipt does not name",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(async ({ inspect, locations, reconcile }) => {
+      await reconcile();
+      const published = `${locations.skillsPath}/desired`;
+      await Deno.remove(published, { recursive: true });
+      await Deno.symlink(`${locations.stateDir}/wrong`, published);
+
+      const observed = await inspect();
+
+      assert.equal(observed.observation.registry.error, "ArchiveChanged");
+      assert.equal(observed.observation.healthy, false);
+    });
+  },
+});
+Deno.test({
+  name: "published registry children are directories, never symlinks",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcile, writeManifest }) => {
+        const second = `${locations.stateDir}/second`;
+        await Deno.mkdir(second, { mode: 0o755 });
+        await Deno.writeTextFile(
+          `${second}/SKILL.md`,
+          "---\nname: second\ndescription: fixture\n---\n",
+        );
+        await writeManifest([
+          fixtureLink(locations, false),
+          {
+            id: "second",
+            target: second,
+            owner: "chezmoi",
+            source: { kind: "repository" },
+            package: false,
+          },
+        ]);
+
+        await reconcile();
+
+        assert.deepEqual(await directoryNames(locations.skillsPath), [
+          "desired",
+          "second",
+        ]);
+        for (const id of ["desired", "second"]) {
+          const child = `${locations.skillsPath}/${id}`;
+          const info = await Deno.lstat(child);
+          assert.equal(info.isDirectory, true);
+          assert.equal(info.isSymlink, false);
+          assert.equal(
+            await Deno.readTextFile(`${child}/SKILL.md`),
+            `---\nname: ${id}\ndescription: fixture\n---\n`,
+          );
+        }
+      },
+    );
+  },
+});
+Deno.test({
+  name: "provider-owned links still publish as symlinks with a link receipt",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcile, writeManifest }) => {
+        const native = `${locations.stateDir}/native`;
+        await Deno.mkdir(native, { mode: 0o755 });
+        await Deno.writeTextFile(
+          `${native}/SKILL.md`,
+          "---\nname: native\ndescription: fixture\n---\n",
+        );
+        await writeManifest([
+          fixtureLink(locations, false),
+          { id: "native", target: native, owner: "provider", package: false },
+        ]);
+
+        await reconcile();
+
+        const link = `${locations.skillsPath}/native`;
+        assert.equal((await Deno.lstat(link)).isSymlink, true);
+        assert.equal(await Deno.readLink(link), native);
+        assert.equal(
+          (await Deno.lstat(`${locations.skillsPath}/desired`)).isDirectory,
+          true,
+        );
+        const receipt = JSON.parse(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+        );
+        assert.equal(receipt.links.native.kind, "link");
+        assert.equal(receipt.links.native.target, native);
+        assert.equal(receipt.links.desired.kind, "archive");
+      },
+    );
+  },
+});
+Deno.test({
+  name: "a tampered published tree faults ArchiveChanged and is preserved",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ inspect, locations, reconcile, reconcileResult }) => {
+        await reconcile();
+        const skill = `${locations.skillsPath}/desired/SKILL.md`;
+        const tampered = "---\nname: desired\ndescription: tampered\n---\n";
+        await Deno.writeTextFile(skill, tampered);
+
+        const result = await reconcileResult();
+
+        assert.equal(result._tag, "Success");
+        if (result._tag === "Success") {
+          const status = result.success.statuses.desired;
+          assert.ok(typeof status === "object" && status !== null);
+          if (typeof status === "object" && status !== null) {
+            assert.equal(status.error, "ArchiveChanged");
+          }
+        }
+        assert.equal(await Deno.readTextFile(skill), tampered);
+        const observed = await inspect();
+        assert.equal(observed.observation.registry.error, "ArchiveChanged");
+        assert.equal(observed.observation.healthy, false);
+      },
+    );
+  },
+});
+Deno.test({
+  name: "reserved staging names are never planned as removals",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(async ({ locations, run }) => {
+      const staged = `${locations.skillsPath}/.df-skills-archive-desired.new`;
+      await Deno.mkdir(staged);
+      await Deno.mkdir(`${locations.skillsPath}/.df-skills-link-desired`);
+      const active = await run(Effect.gen(() => loadActive(locations)));
+      const result = await run(
+        Effect.gen(() => inspectState(active, locations)),
+      );
+      assert.deepEqual(result.plan.links.removes, []);
+      assert.equal((await Deno.lstat(staged)).isDirectory, true);
+    });
+  },
+});
+Deno.test({
+  name: "archive entries publish a tree at the registry child",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcile, run, writeManifest }) => {
+        const { entry } = await fixtureArchive(locations, run);
+        await writeManifest([], [entry]);
+
+        await reconcile();
+
+        const published = `${locations.skillsPath}/archive`;
+        const info = await Deno.lstat(published);
+        assert.equal(info.isDirectory, true);
+        assert.equal(info.isSymlink, false);
+        assert.equal(
+          await Deno.readTextFile(`${published}/SKILL.md`),
+          "---\nname: archive\ndescription: fixture\n---\n",
+        );
+        const receipt = JSON.parse(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+        );
+        assert.equal(receipt.links.archive.kind, "archive");
+        assert.equal(receipt.links.archive.target, published);
+        await assert.rejects(() => Deno.lstat(`${locations.stateDir}/store`));
+      },
+    );
+  },
+});
+Deno.test({
+  name: "authoritative registry retires declared trees after intent removal",
   ignore: !filesystemIntegration,
   fn: async () => {
     await withRegistryFixture(
