@@ -24,7 +24,12 @@ pf_boot_enable() {
     return 0
   fi
   case "$boot_err" in
-    *"connect to bus"*|*"No medium found"*) return 0 ;;
+    *"connect to bus"*|*"No medium found"*)
+      # A container/Coder workspace has no user service manager, so the
+      # supervisor cannot auto-start. Say so instead of silently succeeding.
+      log_detail "No user service manager; Pitchfork starts on demand"
+      return 0
+      ;;
   esac
   log_warn "Could not register Pitchfork to start at login"
   log_warn_cont "$boot_err"

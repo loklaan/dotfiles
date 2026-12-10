@@ -8,6 +8,11 @@
 {{- $mcpproxyGate := promptBoolOnce . "mcpproxyGate" "Run mcpproxy on this machine?" true -}}
 {{- $nginxProxy := promptBoolOnce . "nginxProxy" "Put nginx reverse proxy in front of services (gzip, loopback daemons)?" false -}}
 
+# Pin the apply umask. Agent and non-login shells routinely inherit `umask 077`,
+# and chezmoi otherwise computes 0600 for every target on status/apply, so
+# normal files look like permission drift. 0o022 keeps files 0644 and dirs 0755.
+umask = 0o022
+
 [data]
   email = {{ $email | quote }}
   emailWork = {{ $emailWork | quote }}

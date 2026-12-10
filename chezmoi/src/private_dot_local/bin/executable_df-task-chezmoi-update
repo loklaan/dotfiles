@@ -20,8 +20,11 @@
 //   4. `git -C <src> fetch origin` (fatal on failure)
 //   5. `git -C <src> merge --ff-only origin/<branch>` (fatal, non-zero, on a
 //      non-fast-forward — reconcile manually; we refuse to auto-merge)
-//   6. `chezmoi apply` with the TTY-aware mode flags below
-//   7. propagate chezmoi apply's exit code verbatim
+//   6. if `.chezmoi.toml.tmpl` changed since it generated the current config,
+//      regenerate that config with `chezmoi init` (the source restructure moved
+//      the template, leaving stale absolute hook paths and breaking apply)
+//   7. `chezmoi apply` with the TTY-aware mode flags below
+//   8. propagate chezmoi apply's exit code verbatim
 //
 // <branch> is the source repo's current branch (`git rev-parse --abbrev-ref
 // HEAD`), defaulting to `main` (also for a detached HEAD).
@@ -172,6 +175,161 @@ export const resolveMergeArgs = (branch: string): ReadonlyArray<string> => [
 ];
 
 // --------------------------------------------------------------------------
+// Config-template drift + regeneration.
+//
+// The source restructure moved `.chezmoiroot` and `.chezmoi.toml.tmpl`. An
+// existing machine keeps a `~/.config/chezmoi/chezmoi.toml` generated from the
+// OLD template, so its `[hooks]` still point at the old absolute source paths.
+// `chezmoi init` then never re-renders it, and `chezmoi apply` dies in its pre
+// hook. chezmoi records the SHA-256 of the config TEMPLATE it last rendered in
+// persistent state (`configState.configTemplateContentsSHA256`), so a mismatch
+// (or a missing key) is a deterministic signal to regenerate the config.
+//
+// NOTE: the stored hash is over the RAW template file contents, not the
+// rendered output — verified against `chezmoi state dump` + `sha256sum`. Hashing
+// the rendered output would never match and would re-init on every update.
+//
+// The init invocation mirrors `install.sh` for an existing machine: `--no-tty`,
+// every prompt seeded from current data (so no prompt fires and no value is
+// clobbered), `--exclude=scripts` (lifecycle scripts are not this task's job),
+// and `--branch <repo branch>`. It deliberately does NOT pass `--data=false`
+// (that hides the [data] cache and makes promptStringOnce fall through) or
+// `--apply` (this task applies next). It does not pass a repo argument: the
+// source checkout already exists and was just fast-forwarded, so init must not
+// clone, reset, or pull anything.
+// --------------------------------------------------------------------------
+
+/** Lowercase/trim a hex digest so comparison is not sensitive to formatting. */
+const normalizeHash = (hash: string | undefined): string =>
+  (hash ?? "").trim().toLowerCase();
+
+/**
+ * SHA-256 of the given bytes as lowercase hex. Web Crypto needs no permission
+ * flags, so the tests stay hermetic.
+ */
+const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
+  const digest = await crypto.subtle.digest("SHA-256", new Uint8Array(bytes));
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+};
+
+/** Find `configTemplateContentsSHA256` at or below `configState` (the dump has
+ *  nested `configState` maps across chezmoi versions). */
+const findConfigTemplateHash = (
+  node: unknown,
+  depth = 0,
+): string | undefined => {
+  if (depth > 4 || typeof node !== "object" || node === null) return undefined;
+  const record = node as Record<string, unknown>;
+  const direct = record.configTemplateContentsSHA256;
+  if (typeof direct === "string") return direct;
+  return findConfigTemplateHash(record.configState, depth + 1);
+};
+
+/**
+ * Extract the stored config-template hash from `chezmoi state dump` output.
+ * Returns undefined when the dump is unparseable or the bucket/key is absent —
+ * either way the config cannot be proven current, so callers treat it as drift.
+ */
+export const parseConfigTemplateHash = (
+  stateDump: string,
+): string | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(stateDump);
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    return findConfigTemplateHash(
+      (parsed as Record<string, unknown>).configState,
+    );
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Did the config template drift from what generated the current config?
+ *
+ * `storedHash` is undefined when the state key is missing (drift); a missing
+ * `desiredHash` means the template could not be read, so there is nothing to
+ * compare against and we do NOT force a re-init.
+ */
+export const configTemplateDrifted = (
+  storedHash: string | undefined,
+  desiredHash: string | undefined,
+): boolean => {
+  const desired = normalizeHash(desiredHash);
+  if (desired === "") return false;
+  return normalizeHash(storedHash) !== desired;
+};
+
+/** Prompt answers seeded into `chezmoi init` (see install.sh). */
+export interface InitSeeds {
+  email: string;
+  emailWork: string;
+  signingKey: string;
+  workForkRemote: string;
+  openCodeCostHosts: string;
+  machineProfile: string;
+  openCodeServer: string;
+  mcpproxyGate: string;
+  nginxProxy: string;
+}
+
+const stringSeed = (value: unknown, fallback: string): string => {
+  if (typeof value === "string") return value;
+  if (typeof value === "boolean") return value ? "true" : "false";
+  return fallback;
+};
+
+/**
+ * Build init seeds from `chezmoi data --format json`. Current values win; the
+ * install.sh defaults only cover a key that is unexpectedly absent. Only
+ * "personal" is a valid machine profile.
+ */
+export const resolveInitSeeds = (
+  data: Record<string, unknown>,
+): InitSeeds => {
+  const machineProfile = stringSeed(data.machineProfile, "personal");
+  return {
+    email: stringSeed(data.email, "bunn@lochlan.io"),
+    emailWork: stringSeed(data.emailWork, "lochlan@canva.com"),
+    signingKey: stringSeed(data.signingKey, ""),
+    workForkRemote: stringSeed(data.workForkRemote, ""),
+    openCodeCostHosts: stringSeed(data.openCodeCostHosts, ""),
+    machineProfile: machineProfile === "personal" ? machineProfile : "personal",
+    openCodeServer: stringSeed(data.openCodeServer, "false"),
+    mcpproxyGate: stringSeed(data.mcpproxyGate, "true"),
+    nginxProxy: stringSeed(data.nginxProxy, "false"),
+  };
+};
+
+/**
+ * Full `chezmoi init` argv (following the binary) used to regenerate the config
+ * for an existing machine. Single source of truth so the tests can assert that
+ * `--apply` and `--data=false` never creep in.
+ */
+export const resolveInitArgs = (
+  seeds: InitSeeds,
+  branch: string,
+): ReadonlyArray<string> => [
+  "init",
+  "--no-tty",
+  `--promptString=Email for you=${seeds.email}`,
+  `--promptString=Email for Canva=${seeds.emailWork}`,
+  `--promptString=Your commit-signing key (e.g. public ssh/gpg key)=${seeds.signingKey}`,
+  `--promptString=Work fork remote URL for this dotfiles repo (or empty)=${seeds.workForkRemote}`,
+  `--promptString=Hosts for df-opencode-cost, comma-separated (or empty)=${seeds.openCodeCostHosts}`,
+  `--promptString=Machine profile (only personal is configured)=${seeds.machineProfile}`,
+  `--promptBool=Run opencode serve as a pitchfork daemon?=${seeds.openCodeServer}`,
+  `--promptBool=Run mcpproxy on this machine?=${seeds.mcpproxyGate}`,
+  `--promptBool=Put nginx reverse proxy in front of services (gzip, loopback daemons)?=${seeds.nginxProxy}`,
+  "--force",
+  "--exclude=scripts",
+  "--branch",
+  branch,
+];
+
+// --------------------------------------------------------------------------
 // Runtime program (SUPERVISE). Requires ChildProcessSpawner, supplied by
 // NodeServices.layer at the entrypoint.
 // --------------------------------------------------------------------------
@@ -279,7 +437,81 @@ const program: Effect.Effect<
   }
   yield* Effect.sync(() => detail(`Fast-forwarded origin/${branch}`));
 
-  // 6. Apply. We own the pull now, so this is `chezmoi apply`, with the same
+  // 6. Regenerate the config file when the config template changed since it
+  // last generated it. The restructure moved `.chezmoiroot`/`.chezmoi.toml.tmpl`;
+  // a stale `~/.config/chezmoi/chezmoi.toml` keeps old absolute hook paths and
+  // makes the upcoming apply fail in its pre hook.
+  const templatePath = `${sourcePath}/.chezmoi.toml.tmpl`;
+  const desiredHash = yield* Effect.promise(async () => {
+    try {
+      return await sha256Hex(await Deno.readFile(templatePath));
+    } catch {
+      return undefined;
+    }
+  });
+  const stateDump = yield* spawner
+    .string(
+      ChildProcess.make("chezmoi", ["state", "dump"], { stderr: "ignore" }),
+    )
+    .pipe(Effect.orElseSucceed(() => ""));
+  const storedHash = parseConfigTemplateHash(stateDump);
+
+  if (configTemplateDrifted(storedHash, desiredHash)) {
+    yield* Effect.sync(() =>
+      step("Regenerating chezmoi config (template changed)")
+    );
+
+    // Seed every prompt from current data so init changes nothing but the
+    // template-derived config. A failed data read must abort rather than init
+    // with defaults (which would clobber the user's values).
+    const dataJson = yield* spawner
+      .string(
+        ChildProcess.make("chezmoi", ["data", "--format", "json"], {
+          stderr: "inherit",
+        }),
+      )
+      .pipe(Effect.orElseSucceed(() => ""));
+    const data = yield* Effect.sync(() => {
+      if (dataJson.trim() === "") return undefined;
+      try {
+        const parsed: unknown = JSON.parse(dataJson);
+        return typeof parsed === "object" && parsed !== null
+          ? (parsed as Record<string, unknown>)
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    });
+    if (data === undefined) {
+      return yield* Effect.sync(() =>
+        fatal(
+          `could not read chezmoi data to regenerate ${templatePath}; run manually: chezmoi init --no-tty --force --exclude=scripts --branch ${branch}`,
+        )
+      );
+    }
+    const initArgs = resolveInitArgs(resolveInitSeeds(data), branch);
+    const initCode = yield* spawner
+      .exitCode(
+        ChildProcess.make("chezmoi", [...initArgs], {
+          stdin: "inherit",
+          stdout: "inherit",
+          stderr: "inherit",
+        }),
+      )
+      .pipe(Effect.orElseSucceed(() => 1));
+    if (initCode !== 0) {
+      return yield* Effect.sync(() =>
+        fatal(
+          `chezmoi init failed (exit ${initCode}) regenerating ${templatePath}; run manually: chezmoi ${
+            initArgs.join(" ")
+          }`,
+        )
+      );
+    }
+    yield* Effect.sync(() => detail("Regenerated chezmoi config"));
+  }
+
+  // 7. Apply. We own the pull now, so this is `chezmoi apply`, with the same
   // TTY-aware mode flags as the bash twin.
   const interactiveOverride = yield* Config.String("CHEZMOI_INTERACTIVE").pipe(
     Config.option,
@@ -304,7 +536,7 @@ const program: Effect.Effect<
     )
     .pipe(Effect.orElseSucceed(() => 1));
 
-  // 7. Propagate chezmoi apply's exit code verbatim (bash `set -e` + tail).
+  // 8. Propagate chezmoi apply's exit code verbatim (bash `set -e` + tail).
   return yield* Effect.sync(() => Deno.exit(exitCode));
 });
 
@@ -469,4 +701,114 @@ Deno.test("resolveMergeArgs is ff-only against origin/<branch>", () => {
     ["merge", "--ff-only", "origin/to-reproducible"],
     "feature-branch ff-only argv",
   );
+});
+
+Deno.test("configTemplateDrifted: the same hash is not drift", () => {
+  assertEq(configTemplateDrifted("abc123", "abc123"), false, "same hash");
+  assertEq(configTemplateDrifted("ABC123\n", "abc123"), false, "case/space");
+});
+
+Deno.test("configTemplateDrifted: different or missing stored hash is drift", () => {
+  assertEq(configTemplateDrifted("abc123", "def456"), true, "different hash");
+  assertEq(configTemplateDrifted(undefined, "abc123"), true, "missing key");
+  assertEq(configTemplateDrifted("", "abc123"), true, "empty stored hash");
+});
+
+Deno.test("configTemplateDrifted: an unreadable template forces no re-init", () => {
+  assertEq(configTemplateDrifted("abc123", undefined), false, "no desired");
+  assertEq(configTemplateDrifted(undefined, undefined), false, "neither");
+});
+
+Deno.test("parseConfigTemplateHash reads flat and nested state dumps", () => {
+  assertEq(
+    parseConfigTemplateHash(
+      '{"configState":{"configState":{"configTemplateContentsSHA256":"abc"}}}',
+    ),
+    "abc",
+    "nested (current chezmoi)",
+  );
+  assertEq(
+    parseConfigTemplateHash(
+      '{"configState":{"configTemplateContentsSHA256":"abc"}}',
+    ),
+    "abc",
+    "flat (older shape)",
+  );
+  assertEq(
+    parseConfigTemplateHash('{"configState":{}}'),
+    undefined,
+    "missing key",
+  );
+  assertEq(parseConfigTemplateHash("not json"), undefined, "unparseable");
+});
+
+Deno.test("resolveInitSeeds keeps current data and normalises the profile", () => {
+  assertEq(
+    resolveInitSeeds({
+      email: "a@b.c",
+      emailWork: "",
+      signingKey: "",
+      workForkRemote: "",
+      openCodeCostHosts: "",
+      machineProfile: "not-personal",
+      openCodeServer: true,
+      mcpproxyGate: false,
+      nginxProxy: true,
+    }),
+    {
+      email: "a@b.c",
+      emailWork: "",
+      signingKey: "",
+      workForkRemote: "",
+      openCodeCostHosts: "",
+      machineProfile: "personal",
+      openCodeServer: "true",
+      mcpproxyGate: "false",
+      nginxProxy: "true",
+    },
+    "seeds",
+  );
+});
+
+Deno.test("resolveInitArgs seeds every prompt, never applies or hides data", () => {
+  const args = resolveInitArgs(
+    {
+      email: "a@b.c",
+      emailWork: "w@b.c",
+      signingKey: "ssh-ed25519 AAA",
+      workForkRemote: "git@example.com:fork.git",
+      openCodeCostHosts: "host1",
+      machineProfile: "personal",
+      openCodeServer: "true",
+      mcpproxyGate: "false",
+      nginxProxy: "true",
+    },
+    "to-reproducible",
+  );
+  assertEq(args[0], "init", "subcommand");
+  assertEq(args.includes("--no-tty"), true, "--no-tty");
+  assertEq(args.includes("--force"), true, "--force");
+  assertEq(args.includes("--exclude=scripts"), true, "--exclude=scripts");
+  assertEq(args.includes("--apply"), false, "no --apply");
+  assertEq(args.includes("--data=false"), false, "no --data=false");
+  assertEq(
+    args.slice(-2),
+    ["--branch", "to-reproducible"],
+    "repo branch",
+  );
+  for (
+    const seed of [
+      "--promptString=Email for you=a@b.c",
+      "--promptString=Email for Canva=w@b.c",
+      "--promptString=Your commit-signing key (e.g. public ssh/gpg key)=ssh-ed25519 AAA",
+      "--promptString=Work fork remote URL for this dotfiles repo (or empty)=git@example.com:fork.git",
+      "--promptString=Hosts for df-opencode-cost, comma-separated (or empty)=host1",
+      "--promptString=Machine profile (only personal is configured)=personal",
+      "--promptBool=Run opencode serve as a pitchfork daemon?=true",
+      "--promptBool=Run mcpproxy on this machine?=false",
+      "--promptBool=Put nginx reverse proxy in front of services (gzip, loopback daemons)?=true",
+    ]
+  ) {
+    assertEq(args.includes(seed), true, `seed ${seed}`);
+  }
 });
