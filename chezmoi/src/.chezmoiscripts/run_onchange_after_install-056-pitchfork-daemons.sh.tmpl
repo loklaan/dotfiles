@@ -2,8 +2,10 @@
        a gate flips. Running daemons pick up their own changes through `watch`
        (see private_dot_config/pitchfork); this only registers the login
        service against [settings.boot] executable, starts enabled daemons
-       (a no-op when running) and stops disabled ones. Renders empty — nothing
-       recorded, retried next apply — until pitchfork is on PATH. */ -}}
+       (a no-op when running) and stops disabled ones. A stale supervisor is
+       restarted by a detached watcher after this apply exits, because an
+       inline restart would kill the apply that runs under it. Renders empty —
+       nothing recorded, retried next apply — until pitchfork is on PATH. */ -}}
 {{- $openCode := dig "openCodeServer" false . -}}
 {{- $mcpproxy := and (eq .chezmoi.os "linux") (dig "mcpproxyGate" true .) -}}
 {{- /* df-skulk is ungated: always enabled. */ -}}
@@ -21,7 +23,6 @@ source "${HOME}/.local/lib/pitchfork-lifecycle.sh"
 # pitchfork pin: {{ include "private_dot_config/mise/config.toml" | regexFind "\"github:jdx/pitchfork\" = [^\\n]*" }}
 # enabled: {{ $enabled | join " " }}
 # disabled: {{ $disabled | join " " }}
-pf_restart_stale_supervisor
 {{  if $enabled }}
 pf_boot_enable
 {{-   range $enabled }}
@@ -31,4 +32,5 @@ pf_start {{ . }}
 {{- range $disabled }}
 pf_stop {{ . }}
 {{- end }}
+pf_restart_stale_supervisor{{ range $enabled }} {{ . }}{{ end }}
 {{ end -}}

@@ -12,6 +12,7 @@ bash tests/mcp-catalogue.test.sh
 bash tests/checkout-sync.test.sh
 bash tests/install-source-guard.test.sh
 bash tests/skill-reconcile.test.sh
+bash tests/pitchfork-lifecycle.test.sh
 zsh tests/terminal-restore.test.zsh
 (for test in tests/security-integrations/*.test.sh; do
   bash "$test" || exit
@@ -179,3 +180,12 @@ And per `.agents/rules/chezmoi-apply-safety.md`: **no test may run
 `chezmoi apply`**. It writes rendered templates into `$HOME`, and templates
 branch on `lookPath`, so an apply under a degraded environment silently renders
 *different, wrong* files rather than failing.
+
+## Pitchfork lifecycle
+
+`pitchfork-lifecycle.test.sh` guards the deferred supervisor restart. After a
+pitchfork bump the supervisor runs an older binary than the CLI; restarting it
+inline kills every daemon it owns, including the apply itself when the apply runs
+under `opencode serve`. The helper schedules the restart in a detached watcher
+that waits for the apply to exit, then restarts the supervisor and starts the
+enabled daemons.
