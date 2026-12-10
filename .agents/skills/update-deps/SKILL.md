@@ -269,3 +269,10 @@ Present a single markdown table grouped by source:
 3. Verify with `chezmoi diff` (and, for mise, the empty-data-dir check above).
    Do not run `chezmoi apply`; that is the user's call.
 4. Commit with a message like `update zsh plugins, mise tools, and nerd-fonts`.
+
+## Effect version bumps
+
+The `effect` and `@effect/platform-node` npm pins in the Deno tools follow a
+different procedure: a frozen lockfile, a lock-step specifier rewrite, and a
+from-scratch lock regeneration. See
+[effect-version-bumps.md](references/effect-version-bumps.md).
