@@ -154,12 +154,13 @@ export const Manifest = Struct({
     .map(({ id }) => id)));
 export type Manifest = typeof Manifest.Type;
 type FileEntry = Manifest["links"][number] | Manifest["archives"][number];
-// Every archive and every chezmoi-owned link is published as a real tree of
-// files at ~/.agents/skills/<id>. Agents resolve a symlink out of that
-// directory and then refuse the target as outside the project, so only
-// provider-owned links, which point at their native store, stay symlinks.
+// Every file-backed entry publishes as a real tree of files at
+// ~/.agents/skills/<id>, provider-owned items included: a symlink resolves out
+// of ~/.agents and re-triggers agent read-permission prompts. A provider's
+// native directory stays the source of truth; the registry holds a receipt-
+// owned copy and never writes to or removes that native content.
 const publishesTree = (entry: FileEntry) =>
-  "input" in entry || entry.owner === "chezmoi";
+  "input" in entry || entry.owner === "chezmoi" || entry.owner === "provider";
 const empty: Manifest = {
   schema: 2,
   registry: { ownership: "authoritative" },
@@ -1929,24 +1930,18 @@ const exportedFiles = Effect.fn(function* (
   return files;
 });
 type LinkOwnership = typeof LinkReceipt.Type;
-// `published` is where the entry's files live: the archive trees and
-// chezmoi-owned links publish under the registry, provider links in place.
+// `published` is where the entry's files live: every file-backed entry,
+// provider-owned included, publishes its own copy under the registry. Only a
+// legacy receipt can still name a symlink or a pre-upgrade store tree.
 const publicationOwnership = (
   prepared: Prepared,
   published: string,
-): LinkOwnership =>
-  publishesTree(prepared.entry)
-    ? {
-      target: published,
-      contentDigest: prepared.snapshot.ownershipDigest,
-      kind: "archive",
-      entries: prepared.snapshot.entries,
-    }
-    : {
-      target: prepared.entry.target,
-      contentDigest: prepared.snapshot.ownershipDigest,
-      kind: "link",
-    };
+): LinkOwnership => ({
+  target: published,
+  contentDigest: prepared.snapshot.ownershipDigest,
+  kind: "archive",
+  entries: prepared.snapshot.entries,
+});
 const syncDirectory = (target: string) =>
   Effect.gen(function* () {
     const directory = yield* (yield* FileSystem).open(target, { flag: "r" });
@@ -2562,6 +2557,9 @@ const reconcileFiles = (locations: Locations) =>
           });
           prior = ownership;
         }
+        // `publishesTree` holds for every file-backed entry today, so the link
+        // path below is a guard rather than a route any current manifest takes;
+        // it keeps a future non-tree kind from silently skipping publication.
         if (tree) yield* publishArchive(next, prior, published);
         else yield* publishLink(locations.skillsPath, id, entry.target, owned);
         yield* save({
@@ -5078,6 +5076,25 @@ const fixtureLink = (
   source: { kind: "repository" },
   package: selected,
 });
+// A provider-owned item's native directory. The provider CLI owns this tree;
+// the registry reads it to publish a copy and never writes to or removes it.
+const providerSkill = "---\nname: native\ndescription: fixture\n---\n";
+const providerSource = async (locations: Locations) => {
+  const native = `${locations.stateDir}/native`;
+  await Deno.mkdir(native, { recursive: true, mode: 0o755 });
+  await Deno.chmod(native, 0o755);
+  await Deno.writeTextFile(`${native}/SKILL.md`, providerSkill, {
+    mode: 0o644,
+  });
+  await Deno.chmod(`${native}/SKILL.md`, 0o644);
+  return native;
+};
+const providerEntry = (native: string): Manifest["links"][number] => ({
+  id: "native",
+  target: native,
+  owner: "provider",
+  package: false,
+});
 // A lock-verified archive entry whose acquisition receipt agrees with it.
 const fixtureArchive = async (
   locations: Locations,
@@ -5878,26 +5895,21 @@ Deno.test({
   },
 });
 Deno.test({
-  name: "stale archive staging is cleaned for a declared link id",
+  name: "stale publication staging is cleaned for a declared provider id",
   ignore: !filesystemIntegration,
   fn: async () => {
     await withRegistryFixture(
       async ({ locations, reconcile, writeManifest }) => {
-        const native = `${locations.stateDir}/native`;
-        await Deno.mkdir(native, { mode: 0o755 });
-        await Deno.writeTextFile(
-          `${native}/SKILL.md`,
-          "---\nname: native\ndescription: fixture\n---\n",
-        );
+        const native = await providerSource(locations);
         await writeManifest([
           { id: "native", target: native, owner: "provider", package: false },
         ]);
-        for (const suffix of ["new", "old"]) {
-          await Deno.mkdir(
-            `${locations.skillsPath}/.df-skills-archive-native.${suffix}`,
-          );
-        }
-        // A tree's staging name is meaningless for a link entry.
+        // A partial archive stage (same root mode publication would create)
+        // and a link scratch left by older models are both meaningless for an
+        // id that now publishes a tree.
+        const stage = `${locations.skillsPath}/.df-skills-archive-native.new`;
+        await Deno.mkdir(stage, { mode: 0o755 });
+        await Deno.chmod(stage, 0o755);
         await Deno.mkdir(`${locations.skillsPath}/.df-skills-link-native`);
 
         await reconcile();
@@ -5905,9 +5917,12 @@ Deno.test({
         assert.deepEqual(await directoryNames(locations.skillsPath), [
           "native",
         ]);
+        const published = await Deno.lstat(`${locations.skillsPath}/native`);
+        assert.equal(published.isDirectory, true);
+        assert.equal(published.isSymlink, false);
         assert.equal(
-          await Deno.readLink(`${locations.skillsPath}/native`),
-          native,
+          await Deno.readTextFile(`${locations.skillsPath}/native/SKILL.md`),
+          providerSkill,
         );
       },
     );
@@ -6050,6 +6065,7 @@ Deno.test({
           `${second}/SKILL.md`,
           "---\nname: second\ndescription: fixture\n---\n",
         );
+        const native = await providerSource(locations);
         await writeManifest([
           fixtureLink(locations, false),
           {
@@ -6059,22 +6075,29 @@ Deno.test({
             source: { kind: "repository" },
             package: false,
           },
+          providerEntry(native),
         ]);
 
         await reconcile();
 
         assert.deepEqual(await directoryNames(locations.skillsPath), [
           "desired",
+          "native",
           "second",
         ]);
-        for (const id of ["desired", "second"]) {
-          const child = `${locations.skillsPath}/${id}`;
-          const info = await Deno.lstat(child);
-          assert.equal(info.isDirectory, true);
-          assert.equal(info.isSymlink, false);
+        // No child of the registry may be a symlink, whatever owns it.
+        for (const name of await directoryNames(locations.skillsPath)) {
+          const info = await Deno.lstat(`${locations.skillsPath}/${name}`);
+          assert.equal(info.isSymlink, false, `${name} must be materialised`);
+          assert.equal(info.isDirectory, true, `${name} must be a directory`);
+        }
+        for (const id of ["desired", "native", "second"]) {
+          const skill = id === "native"
+            ? providerSkill
+            : `---\nname: ${id}\ndescription: fixture\n---\n`;
           assert.equal(
-            await Deno.readTextFile(`${child}/SKILL.md`),
-            `---\nname: ${id}\ndescription: fixture\n---\n`,
+            await Deno.readTextFile(`${locations.skillsPath}/${id}/SKILL.md`),
+            skill,
           );
         }
       },
@@ -6082,27 +6105,28 @@ Deno.test({
   },
 });
 Deno.test({
-  name: "provider-owned links still publish as symlinks with a link receipt",
+  name:
+    "provider-owned entries publish a real directory and keep the native source",
   ignore: !filesystemIntegration,
   fn: async () => {
     await withRegistryFixture(
       async ({ locations, reconcile, writeManifest }) => {
-        const native = `${locations.stateDir}/native`;
-        await Deno.mkdir(native, { mode: 0o755 });
-        await Deno.writeTextFile(
-          `${native}/SKILL.md`,
-          "---\nname: native\ndescription: fixture\n---\n",
-        );
+        const native = await providerSource(locations);
         await writeManifest([
           fixtureLink(locations, false),
-          { id: "native", target: native, owner: "provider", package: false },
+          providerEntry(native),
         ]);
 
         await reconcile();
 
-        const link = `${locations.skillsPath}/native`;
-        assert.equal((await Deno.lstat(link)).isSymlink, true);
-        assert.equal(await Deno.readLink(link), native);
+        const published = `${locations.skillsPath}/native`;
+        const info = await Deno.lstat(published);
+        assert.equal(info.isDirectory, true);
+        assert.equal(info.isSymlink, false);
+        assert.equal(
+          await Deno.readTextFile(`${published}/SKILL.md`),
+          providerSkill,
+        );
         assert.equal(
           (await Deno.lstat(`${locations.skillsPath}/desired`)).isDirectory,
           true,
@@ -6110,9 +6134,176 @@ Deno.test({
         const receipt = JSON.parse(
           await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
         );
-        assert.equal(receipt.links.native.kind, "link");
-        assert.equal(receipt.links.native.target, native);
+        assert.equal(receipt.links.native.kind, "archive");
+        assert.equal(receipt.links.native.target, published);
         assert.equal(receipt.links.desired.kind, "archive");
+        // The native directory is the provider's; it must be untouched.
+        const source = await Deno.lstat(native);
+        assert.equal(source.isDirectory, true);
+        assert.equal(source.isSymlink, false);
+        assert.equal(
+          await Deno.readTextFile(`${native}/SKILL.md`),
+          providerSkill,
+        );
+      },
+    );
+  },
+});
+Deno.test({
+  name:
+    "a legacy provider link receipt migrates to a tree and keeps the native source",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async (
+        { inspect, locations, reconcile, run, writeManifest },
+      ) => {
+        const native = await providerSource(locations);
+        const snapshot = await run(snapshotTree(native));
+        await writeManifest([providerEntry(native)]);
+        const published = `${locations.skillsPath}/native`;
+        await Deno.symlink(native, published);
+        const active = await run(Effect.gen(() => loadActive(locations)));
+        await run(writeReceipt(locations.stateDir, {
+          ...unowned(active.manifestDigest ?? hash),
+          links: {
+            native: {
+              target: native,
+              contentDigest: snapshot.ownershipDigest,
+              kind: "link",
+            },
+          },
+        }));
+
+        const observed = await inspect();
+        assert.deepEqual(observed.plan.links.replaces, ["native"]);
+        assert.deepEqual(observed.plan.links.creates, []);
+
+        await reconcile();
+
+        const info = await Deno.lstat(published);
+        assert.equal(info.isDirectory, true);
+        assert.equal(info.isSymlink, false);
+        assert.equal(
+          await Deno.readTextFile(`${published}/SKILL.md`),
+          providerSkill,
+        );
+        const receipt = JSON.parse(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+        );
+        assert.equal(receipt.links.native.kind, "archive");
+        assert.equal(receipt.links.native.target, published);
+        assert.equal((await Deno.lstat(native)).isDirectory, true);
+        assert.equal(
+          await Deno.readTextFile(`${native}/SKILL.md`),
+          providerSkill,
+        );
+      },
+    );
+  },
+});
+Deno.test({
+  name: "a provider source change republishes the registry copy",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcile, writeManifest }) => {
+        const native = await providerSource(locations);
+        await writeManifest([providerEntry(native)]);
+        await reconcile();
+        const changed = "---\nname: native\ndescription: changed\n---\n";
+        await Deno.writeTextFile(`${native}/SKILL.md`, changed);
+
+        await reconcile();
+
+        assert.equal(
+          await Deno.readTextFile(`${locations.skillsPath}/native/SKILL.md`),
+          changed,
+        );
+        assert.equal(await Deno.readTextFile(`${native}/SKILL.md`), changed);
+        const receipt = JSON.parse(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+        );
+        assert.equal(receipt.links.native.kind, "archive");
+        assert.equal(
+          receipt.links.native.target,
+          `${locations.skillsPath}/native`,
+        );
+      },
+    );
+  },
+});
+Deno.test({
+  name:
+    "provider opt-out removes the registry copy and keeps the native source",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcile, writeManifest }) => {
+        const native = await providerSource(locations);
+        await writeManifest([providerEntry(native)]);
+        await reconcile();
+        await writeManifest([]);
+
+        await reconcile();
+
+        await assert.rejects(() =>
+          Deno.lstat(`${locations.skillsPath}/native`)
+        );
+        assert.deepEqual(await directoryNames(locations.skillsPath), []);
+        const receipt = JSON.parse(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+        );
+        assert.deepEqual(receipt.links, {});
+        const source = await Deno.lstat(native);
+        assert.equal(source.isDirectory, true);
+        assert.equal(source.isSymlink, false);
+        assert.equal(
+          await Deno.readTextFile(`${native}/SKILL.md`),
+          providerSkill,
+        );
+      },
+    );
+  },
+});
+Deno.test({
+  name:
+    "a legacy provider link receipt is retired without touching the native source",
+  ignore: !filesystemIntegration,
+  fn: async () => {
+    await withRegistryFixture(
+      async ({ locations, reconcile, run, writeManifest }) => {
+        const native = await providerSource(locations);
+        const snapshot = await run(snapshotTree(native));
+        await writeManifest([providerEntry(native)]);
+        await Deno.symlink(native, `${locations.skillsPath}/native`);
+        const active = await run(Effect.gen(() => loadActive(locations)));
+        await run(writeReceipt(locations.stateDir, {
+          ...unowned(active.manifestDigest ?? hash),
+          links: {
+            native: {
+              target: native,
+              contentDigest: snapshot.ownershipDigest,
+              kind: "link",
+            },
+          },
+        }));
+        await writeManifest([]);
+
+        await reconcile();
+
+        await assert.rejects(() =>
+          Deno.lstat(`${locations.skillsPath}/native`)
+        );
+        const receipt = JSON.parse(
+          await Deno.readTextFile(`${locations.stateDir}/receipt.json`),
+        );
+        assert.deepEqual(receipt.links, {});
+        assert.equal((await Deno.lstat(native)).isDirectory, true);
+        assert.equal(
+          await Deno.readTextFile(`${native}/SKILL.md`),
+          providerSkill,
+        );
       },
     );
   },

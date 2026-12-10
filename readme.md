@@ -187,19 +187,21 @@ archive sources are exact checksum-pinned inputs. `df-skills` owns everything
 after materialisation: reconciliation, packaging and observation. It never
 fetches or resets a source, and it never re-enters chezmoi from an apply hook.
 
-`df-skills` treats `~/.agents/skills` as authoritative: every chezmoi-owned skill
-(repository, Git and archive) is materialised as a real receipt-owned directory
-under `~/.agents/skills/<id>`, and undeclared children are removed without
-following links. Provider filesystem entries remain symlinks to their native
-storage and are never copied or removed. Real files, rather than links into the
-dotfiles store, keep the registry inside the roots agents already allow
-themselves to read; OpenCode discovers it natively. No vendor keeps a copy.
+`df-skills` treats `~/.agents/skills` as authoritative: every file-backed skill
+— repository, Git, archive and provider — is materialised as a real
+receipt-owned directory under `~/.agents/skills/<id>`, and undeclared children
+are removed without following links. Native provider content remains the source
+of truth and is never modified or removed; the registry holds a copy. Real
+files, rather than links into the dotfiles store, keep the registry inside the
+roots agents already allow themselves to read; OpenCode discovers it natively.
+No vendor keeps a copy.
 
 Providers are the escape hatch for content that does not live in this repository.
 A provider is an explicit, mutually exclusive contract: a `command` provider is
 synced, while a `pack` provider installs and removes individual items. Provider
-content stays in native storage and is never copied or removed, and because
-command and pack items have no filesystem projection they are never packaged.
+content stays in native storage, which remains authoritative and is never
+modified or removed; the registry publishes a materialised copy. Command and
+pack items have no filesystem projection, so they are never packaged.
 
 Machine-local configuration can add sources and providers without committing
 credentials, URLs or provider identities.

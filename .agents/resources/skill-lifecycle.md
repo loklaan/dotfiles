@@ -116,9 +116,10 @@ default; `exclusive = true` (default false) permits a provider-wide update only
 after observation proves there are no unmanaged packs. Individual pack installs
 and removals remain receipt-owned.
 
-Provider content stays in its native storage and is never copied or removed. It
-is hashed at observation time. Command and pack items have no filesystem
-projection, so they cannot be packaged.
+Provider content stays in its native storage, which remains authoritative and is
+never modified or removed; the registry holds a copy. Content is hashed at
+observation time. Command and pack items have no filesystem projection, so they
+cannot be packaged.
 
 ## Operations
 
@@ -189,12 +190,14 @@ Crash safety is receipt-driven:
 The registry lives at `--skills-path`, default `~/.agents/skills`, created 0755.
 It is authoritative: it converges to exactly the declared skills.
 
-- Every chezmoi-owned item — repository, Git and archive — is published as a
-  real receipt-owned directory under `<skills-path>/<id>`. Agents then read
+- Every file-backed item — repository, Git, archive and provider — is published
+  as a real receipt-owned directory under `<skills-path>/<id>`. Agents then read
   files inside the roots they already allow, instead of resolving a link out to
   the store.
-- Provider-owned filesystem items remain symlinks to their native storage; their
-  content is never copied or removed.
+- Provider items publish a materialised copy. Native provider content stays
+  authoritative: it is never modified or removed, and a native change
+  republishes on the next reconcile. A tampered registry copy is preserved as
+  drift.
 - Undeclared children are removed. Symlinks are unlinked without being followed.
   A non-symlink child is removed recursively unless a receipt owns it, in which
   case it is verified and retired (modified output is preserved as drift).
@@ -278,8 +281,9 @@ projected on this machine".
 
 - `df-skills` never fetches or resets a source, and never re-enters chezmoi from
   an apply hook.
-- `~/.agents/skills` converges to exactly the declared skills: chezmoi-owned
-  entries are real directories, provider entries are symlinks to native storage.
+- `~/.agents/skills` converges to exactly the declared skills: every file-backed
+  entry, provider included, is a real materialised directory; native provider
+  content stays authoritative and is never modified or removed.
 - A receipt-owned, unchanged tree is retired on opt-out; modified output is
   preserved and reported as drift rather than deleted.
 - Git sources clone and pull the locked revision, never the ref.

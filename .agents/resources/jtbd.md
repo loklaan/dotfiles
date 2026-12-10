@@ -148,11 +148,11 @@ the repository [`agents.md`](../../agents.md)):** `~/.agents/` holds the shared
 1. **Shared dirs exist and are populated:** `~/.agents/rules/` and
    `~/.agents/skills/` exist and are non-empty.
 2. **Skills are materialised as real files:**
-   - `find ~/.agents/skills -maxdepth 1 -type l` prints nothing for
-     chezmoi-owned skills.
+   - `find ~/.agents/skills -maxdepth 1 -type l` prints nothing for any
+     file-backed skill.
    - PASS: each `~/.agents/skills/<id>/SKILL.md` is a regular file readable
-     directly, with no symlink hop outside `~/.agents`; provider entries remain
-     symlinks to existing native targets.
+     directly, with no symlink hop outside `~/.agents`; provider entries are
+     materialised copies of their native targets, which stay read-only.
 3. **A known rule is visible to each agent:** a user-wide rule (e.g.
    `~/.agents/rules/file-hosting.md`) is readable directly and is present in
    `~/.config/opencode/AGENTS.md`. Do NOT use a repo-root-only rule
