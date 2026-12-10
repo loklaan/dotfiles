@@ -43,7 +43,7 @@ prepare_home() {
 
 render_github_token() {
   local output="$1"
-  chezmoi execute-template -S "$REPO/home" \
+  chezmoi execute-template -S "$REPO/chezmoi/src" \
     --override-data '{"machineProfile":"personal"}' \
     --file "$REPO/chezmoi/src/private_dot_local/bin/executable_github-token.tmpl" > "$output"
   chmod 755 "$output"

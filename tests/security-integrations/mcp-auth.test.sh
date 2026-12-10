@@ -44,7 +44,7 @@ render_client() {
     profiles: {personal: {snapshot: true, provider_block: {}, enabled_providers: []}},
     bwsTokenPath: ($home + "/missing-bws-token")
   }')"
-  chezmoi execute-template -S "$REPO/home" --override-data "$data" \
+  chezmoi execute-template -S "$REPO/chezmoi/src" --override-data "$data" \
     "{{ includeTemplate \"mcp-client-tmpl\" (dict \"data\" . \"client\" \"$client\") }}" > "$output"
 }
 
@@ -57,7 +57,7 @@ render_opencode() {
     profiles: {personal: {snapshot: true, provider_block: {}, enabled_providers: []}},
     bwsTokenPath: ($home + "/missing-bws-token")
   }')"
-  chezmoi execute-template -S "$REPO/home" --override-data "$data" \
+  chezmoi execute-template -S "$REPO/chezmoi/src" --override-data "$data" \
     --file "$REPO/chezmoi/src/private_dot_config/opencode/modify_private_opencode.json" > "$output"
 }
 
@@ -70,7 +70,7 @@ render_proxy_config() {
     ports: {mcpproxy: {internal: 18321}},
     bwsTokenPath: ($home + "/missing-bws-token")
   }')"
-  chezmoi execute-template -S "$REPO/home" --override-data "$data" \
+  chezmoi execute-template -S "$REPO/chezmoi/src" --override-data "$data" \
     --file "$REPO/chezmoi/src/private_dot_mcpproxy/modify_private_mcp_config.json" > "$output"
 }
 
@@ -100,7 +100,7 @@ mkdir -p "$EXISTING_HOME/.mcpproxy"
 jq -n --arg key "$SCRATCH_KEY" '{api_key: $key, unrelated: "preserved"}' > "$EXISTING_HOME/.mcpproxy/mcp_config.json"
 chmod 600 "$EXISTING_HOME/.mcpproxy/mcp_config.json"
 render_client "$EXISTING_HOME" claude-desktop "$ROOT/claude.json"
-chezmoi execute-template -S "$REPO/home" \
+chezmoi execute-template -S "$REPO/chezmoi/src" \
   --override-data "{\"chezmoi\":{\"homeDir\":\"$EXISTING_HOME\"}}" \
   --file "$REPO/chezmoi/src/private_dot_mcpproxy/private_mcp-client-headers.tmpl" > "$ROOT/mcp-client-headers"
 render_opencode "$EXISTING_HOME" "$ROOT/opencode.json"

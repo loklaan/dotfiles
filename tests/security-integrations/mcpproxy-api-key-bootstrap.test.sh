@@ -44,7 +44,7 @@ render_script() {
   # REAL repo source tree, exactly as it does in production, since the
   # script's whole point is sourcing bash-logging.sh from there rather than
   # from the fixture HOME's (nonexistent) ~/.local/lib.
-  chezmoi execute-template -S "$REPO/home" \
+  chezmoi execute-template -S "$REPO/chezmoi/src" \
     --file "$REPO/chezmoi/src/.chezmoiscripts/run_before_install-056-generate-mcpproxy-api-key.sh.tmpl" > "$output"
   chmod 755 "$output"
 }
