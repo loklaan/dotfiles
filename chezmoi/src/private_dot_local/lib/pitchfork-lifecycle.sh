@@ -31,58 +31,26 @@ pf_boot_enable() {
   return 1
 }
 
-# Run a command in a new session so the supervisor teardown cannot reach it.
-# `setsid` is Linux's; perl covers macOS (and most other systems).
-pf_detach() {
-  if command -v setsid >/dev/null 2>&1; then
-    setsid -f "$@" </dev/null &
-  elif command -v perl >/dev/null 2>&1; then
-    perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' -- "$@" \
-      </dev/null &
-  else
-    nohup "$@" </dev/null &
-  fi
-}
-
-# Restart the supervisor when it runs an older pitchfork than the CLI (after a
-# mise bump). Daemons with boot_start come back with it. The CLI reports the
-# mismatch on stderr.
-#
-# `pitchfork supervisor start --force` kills every daemon the supervisor owns.
-# When apply runs under a supervised daemon (opencode serve is one), an inline
-# restart kills the apply itself before the new supervisor starts, leaving no
-# supervisor at all. Defer the restart to a detached watcher that waits for the
-# apply to exit: every remaining script still runs, and the watcher survives
-# the teardown because it owns a new session.
-pf_restart_stale_supervisor() {
+# Queue a supervisor restart for the next `df-jobs drain`. The drain is a
+# supervised Pitchfork cron run (daily, out of hours); restarting the
+# supervisor inline would kill that run before the replacement starts. `df-jobs`
+# owns the detached restart so the schedule stays one generic facility.
+pf_enqueue_supervisor_restart() {
   pitchfork list 2>&1 >/dev/null | grep -q 'differs from supervisor version' ||
     return 0
-  local log_dir="${HOME}/.cache/dotfiles/logs"
-  local log="${log_dir}/pitchfork-supervisor-restart.log"
-  local wait_pid="${PF_RESTART_WAIT_PID:-$PPID}"
-  mkdir -p "$log_dir"
-  # shellcheck disable=SC2016 # the watcher script expands its own positional args.
-  if pf_detach bash -c '
-    set -u
-    umask 077
-    parent=$1
-    exec >>"$2" 2>&1
-    waited=0
-    while kill -0 "$parent" 2>/dev/null && [ "$waited" -lt 3600 ]; do
-      sleep 1
-      waited=$((waited + 1))
-    done
-    shift 2
-    echo "restarting supervisor after apply ${parent} exited"
-    pitchfork supervisor start --force || exit 1
-    for daemon in "$@"; do
-      pitchfork start --quiet "$daemon" || true
-    done
-  ' _ "$wait_pid" "$log" "$@" ; then
-    log_detail "Scheduled a Pitchfork supervisor restart on the current version"
+  if df-jobs list 2>/dev/null | jq -e '
+    any(.[];
+      .kind == "restart-supervisor" and
+      (.state == "pending" or .state == "running" or .state == "dispatched"))
+  ' >/dev/null 2>&1; then
+    log_detail "Pitchfork supervisor restart is already queued"
+    return 0
+  fi
+  if df-jobs enqueue restart-supervisor -- "$@" >/dev/null 2>&1; then
+    log_detail "Queued a Pitchfork supervisor restart for the next df-jobs drain"
   else
-    log_warn "Could not schedule the stale Pitchfork supervisor restart"
-    log_warn_cont "Run: pitchfork supervisor start --force"
+    log_warn "Could not queue the stale Pitchfork supervisor restart"
+    log_warn_cont "Run: df-jobs enqueue restart-supervisor && df-jobs drain"
     return 1
   fi
 }

@@ -1,0 +1,634 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # jq filters live in single quotes on purpose
+set -euo pipefail
+
+IFS=$'\n\t'
+
+#/ Usage:
+#/   df-jobs enqueue <command|restart-supervisor> [--after-pid PID]
+#/                    [--not-before EPOCH] [--] [argv...]
+#/   df-jobs drain
+#/   df-jobs list
+#/   df-jobs status
+#/   df-jobs cancel <id>
+#/
+#/ Description:
+#/   A generic queue of deferred maintenance jobs, drained on a schedule by a
+#/   Pitchfork cron daemon (`df-jobs drain`). Jobs survive restarts because
+#/   they live on disk until they are finished; there is no always-on worker.
+#/
+#/   Kinds:
+#/     command            Run argv (no shell) once eligible. Successful runs
+#/                        finish the job; failures are retried up to three
+#/                        attempts with a growing backoff.
+#/     restart-supervisor Restart the Pitchfork supervisor out of band. It must
+#/                        never run inline: the drain is a supervised cron child
+#/                        and `pitchfork supervisor start --force` tears the
+#/                        supervisor down, killing that child. The handler is
+#/                        detached into a new session, so it survives. Arguments
+#/                        after `--` name the daemons to start once the new
+#/                        supervisor is up (a normal supervisor start does not
+#/                        start `boot_start` daemons).
+#/
+#/   A job is eligible when its `afterPid` (if any) is dead and its
+#/   `notBefore` (if any) has passed. Draining takes an exclusive lock; an
+#/   overlapping drain exits 75. `command` jobs are at-least-once: a crash
+#/   between execution and the state write re-runs the command on the next
+#/   drain.
+#/
+#/   State lives under $DF_JOBS_DIR (default
+#/   ${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/jobs):
+#/     pending/ running/ done/   one JSON file per job
+#/     logs/<id>.log             stdout+stderr of the job
+#/
+#/ Options:
+#/   --after-pid PID:    Wait until PID is gone before the job is eligible.
+#/   --not-before EPOCH: Do not run the job before this epoch second.
+#/   --help:             Display this help message
+usage() { grep '^#/' "$0" | cut -c4-; }
+
+JOBS_DIR="${DF_JOBS_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/dotfiles/jobs}"
+LOCK_DIR="${JOBS_DIR}/.lock"
+
+umask 077
+
+SELF="$0"
+case "$SELF" in
+  */*) ;;
+  *) SELF=$(command -v -- "$SELF" 2>/dev/null || printf '%s' "$0") ;;
+esac
+SELF="$(cd "$(dirname "$SELF")" && pwd)/$(basename "$SELF")"
+
+die() {
+  printf 'df-jobs: %s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+now_epoch() { date +%s; }
+
+new_id() {
+  printf 'job-%s-%s-%s\n' \
+    "$(now_epoch)" \
+    "$$" \
+    "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+}
+
+ensure_dirs() {
+  local d
+  for d in pending running "done" logs; do
+    if [ -L "${JOBS_DIR}/${d}" ]; then
+      die "refusing to use ${JOBS_DIR}/${d}: symbolic link"
+    fi
+    mkdir -p "${JOBS_DIR}/${d}"
+    chmod 0700 "${JOBS_DIR}/${d}"
+  done
+  chmod 0700 "$JOBS_DIR"
+}
+
+# Acquire the queue lock. `wait` seconds (default 0) is the longest we wait for
+# a live holder before exiting 75. A lock whose recorded PID is dead is stale
+# and is reclaimed.
+acquire_lock() {
+  local wait=${1:-0} deadline attempt pid
+  deadline=$(( $(now_epoch) + wait ))
+  attempt=0
+  while :; do
+    attempt=$((attempt + 1))
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+      printf '%s\n' "$$" > "${LOCK_DIR}/pid"
+      chmod 0700 "$LOCK_DIR"
+      chmod 0600 "${LOCK_DIR}/pid"
+      return 0
+    fi
+    pid=$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      if [ "$wait" -le 0 ] || [ "$(now_epoch)" -ge "$deadline" ]; then
+        printf 'df-jobs: queue lock held by live pid %s\n' "$pid" >&2
+        exit 75
+      fi
+      sleep 0.2
+      continue
+    fi
+    rm -rf "$LOCK_DIR" 2>/dev/null || true
+    if [ "$(now_epoch)" -ge "$deadline" ] && [ "$attempt" -ge 5 ]; then
+      printf 'df-jobs: could not acquire %s\n' "$LOCK_DIR" >&2
+      exit 75
+    fi
+  done
+}
+
+release_lock() {
+  local pid
+  if [ -d "$LOCK_DIR" ]; then
+    pid=$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)
+    if [ "$pid" = "$$" ]; then
+      rm -rf "$LOCK_DIR"
+    fi
+  fi
+  return 0
+}
+
+# Write stdin as <dir>/<id>.json atomically (temp file in the same directory,
+# chmod 0600, then rename).
+write_job() {
+  local dir=$1 id=$2 tmp
+  tmp="${JOBS_DIR}/${dir}/.${id}.tmp.$$.${RANDOM:-0}"
+  cat > "$tmp"
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "${JOBS_DIR}/${dir}/${id}.json"
+}
+
+# Re-write <src> through a jq filter into <dest-dir>, then remove the source if
+# it lived elsewhere.
+job_transform() {
+  local src=$1 dest=$2 filter=$3
+  shift 3
+  local id tmp target
+  id=$(basename "$src" .json)
+  target="${JOBS_DIR}/${dest}/${id}.json"
+  tmp="${JOBS_DIR}/${dest}/.${id}.tmp.$$.${RANDOM:-0}"
+  if ! jq "$@" "$filter" "$src" > "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 0600 "$tmp"
+  mv -f "$tmp" "$target"
+  if [ "$src" != "$target" ]; then
+    rm -f "$src"
+  fi
+}
+
+job_file() {
+  local id=$1 d
+  for d in pending running "done"; do
+    if [ -f "${JOBS_DIR}/${d}/${id}.json" ]; then
+      printf '%s\n' "${JOBS_DIR}/${d}/${id}.json"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# A supervisor is current when `pitchfork list` does not report a version
+# mismatch. That warning is written to stderr, so it is the stream inspected.
+supervisor_current() {
+  local out=""
+  command -v pitchfork >/dev/null 2>&1 || return 0
+  out=$(pitchfork list 2>&1 >/dev/null || true)
+  case "$out" in
+    *"differs from supervisor version"*) return 1 ;;
+  esac
+  return 0
+}
+
+validate_epoch() {
+  case "$1" in
+    "" | *[!0-9]*) return 1 ;;
+  esac
+  return 0
+}
+
+record_command_failure() {
+  local file=$1 err=$2 attempts now not_before
+  attempts=$(jq -r '.attempts // 0' "$file" 2>/dev/null || printf 0)
+  case "$attempts" in
+    "" | *[!0-9]*) attempts=0 ;;
+  esac
+  attempts=$((attempts + 1))
+  now=$(now_epoch)
+  not_before=$((now + 300 * attempts))
+  if [ "$attempts" -lt 3 ]; then
+    job_transform "$file" pending \
+      '.state = "pending" | .attempts = $attempts | .lastError = $err | .notBefore = $notBefore' \
+      --argjson attempts "$attempts" --arg err "$err" --argjson notBefore "$not_before"
+  else
+    job_transform "$file" "done" \
+      '.state = "failed" | .attempts = $attempts | .lastError = $err | .finishedAt = $now' \
+      --argjson attempts "$attempts" --arg err "$err" --argjson now "$now"
+  fi
+}
+
+run_command_job() {
+  local src=$1 id log running_file rc=0
+  id=$(basename "$src" .json)
+  log="${JOBS_DIR}/logs/${id}.log"
+  running_file="${JOBS_DIR}/running/${id}.json"
+
+  job_transform "$src" running '.state = "running"'
+
+  local -a argv=()
+  while IFS= read -r -d '' arg; do
+    argv+=("$arg")
+  done < <(jq -j '.argv[] | . + "\u0000"' "$running_file" 2>/dev/null)
+
+  if [ "${#argv[@]}" -eq 0 ]; then
+    record_command_failure "$running_file" "empty argv"
+    return 0
+  fi
+
+  : >> "$log"
+  chmod 0600 "$log"
+
+  # stdin is /dev/null so a job can never consume the drain's input; cwd is
+  # $HOME so a job does not inherit an arbitrary directory.
+  if (
+    cd "${HOME:-/}" || exit 126
+    exec "${argv[@]}"
+  ) < /dev/null >> "$log" 2>&1; then
+    rc=0
+  else
+    rc=$?
+  fi
+
+  if [ "$rc" -eq 0 ]; then
+    job_transform "$running_file" "done" \
+      '.state = "done" | .finishedAt = $now' --argjson now "$(now_epoch)"
+  else
+    record_command_failure "$running_file" "exit ${rc}"
+  fi
+}
+
+launch_restart_handler() {
+  local id=$1 log
+  log="${JOBS_DIR}/logs/${id}.log"
+  : >> "$log"
+  chmod 0600 "$log"
+
+  if command -v setsid >/dev/null 2>&1; then
+    setsid -f "$SELF" __restart "$id" < /dev/null >> "$log" 2>&1
+    return 0
+  fi
+  if command -v perl >/dev/null 2>&1; then
+    perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' -- \
+      "$SELF" __restart "$id" < /dev/null >> "$log" 2>&1
+    return 0
+  fi
+  nohup "$SELF" __restart "$id" < /dev/null >> "$log" 2>&1 &
+  return 0
+}
+
+dispatch_restart_job() {
+  local src=$1 id
+  id=$(basename "$src" .json)
+
+  if supervisor_current; then
+    job_transform "$src" "done" \
+      '.state = "done" | .finishedAt = $now' --argjson now "$(now_epoch)"
+    return 0
+  fi
+
+  # Move out of pending before detaching: a second drain can never dispatch
+  # this job again while the handler is starting.
+  job_transform "$src" running \
+    '.state = "dispatched" | .dispatchedAt = $now' --argjson now "$(now_epoch)"
+  launch_restart_handler "$id"
+}
+
+recover_jobs() {
+  local f id kind
+  for f in "${JOBS_DIR}/running"/*.json; do
+    [ -e "$f" ] || continue
+    id=$(basename "$f" .json)
+    kind=$(jq -r '.kind // ""' "$f" 2>/dev/null || true)
+    case "$kind" in
+      restart-supervisor)
+        if supervisor_current; then
+          job_transform "$f" "done" \
+            '.state = "done" | .finishedAt = $now' --argjson now "$(now_epoch)"
+        else
+          job_transform "$f" pending \
+            '.state = "pending" | .dispatchedAt = null | .finishedAt = null'
+        fi
+        ;;
+      *)
+        job_transform "$f" pending \
+          '.state = "pending" | .finishedAt = null'
+        ;;
+    esac
+    : "$id"
+  done
+}
+
+pending_sorted() {
+  local f
+  for f in "${JOBS_DIR}/pending"/*.json; do
+    [ -e "$f" ] || continue
+    printf '%s\t%s\n' "$(jq -r '.createdAt // 0' "$f" 2>/dev/null || printf 0)" "$f"
+  done | sort -n -k1,1 | cut -f2-
+}
+
+cmd_drain() {
+  [ "$#" -eq 0 ] || die "drain takes no arguments"
+  ensure_dirs
+  acquire_lock 0
+  trap release_lock EXIT INT TERM
+
+  recover_jobs
+
+  local -a ordered=()
+  local line file id kind after_pid not_before
+  while IFS= read -r line; do
+    if [ -n "$line" ]; then
+      ordered+=("$line")
+    fi
+  done < <(pending_sorted)
+
+  for file in "${ordered[@]}"; do
+    [ -f "$file" ] || continue
+    id=$(basename "$file" .json)
+
+    after_pid=$(jq -r '.afterPid // empty' "$file" 2>/dev/null || true)
+    if [ -n "$after_pid" ] && kill -0 "$after_pid" 2>/dev/null; then
+      continue
+    fi
+
+    not_before=$(jq -r '.notBefore // empty' "$file" 2>/dev/null || true)
+    if [ -n "$not_before" ] && [ "$not_before" -gt "$(now_epoch)" ]; then
+      continue
+    fi
+
+    kind=$(jq -r '.kind // ""' "$file" 2>/dev/null || true)
+    case "$kind" in
+      command) run_command_job "$file" ;;
+      restart-supervisor) dispatch_restart_job "$file" ;;
+      *)
+        job_transform "$file" "done" \
+          '.state = "failed" | .lastError = "unknown kind" | .finishedAt = $now' \
+          --argjson now "$(now_epoch)"
+        ;;
+    esac
+  done
+
+  release_lock
+  trap - EXIT INT TERM
+  return 0
+}
+
+# Internal: the detached restart handler. Runs in its own session so the
+# supervisor teardown does not kill it. Never called by users.
+cmd_restart() {
+  local id=${1:-}
+  [ -n "$id" ] || die "__restart needs a job id"
+  ensure_dirs
+
+  local file after_pid start elapsed log
+  file=$(job_file "$id") || exit 0
+  log="${JOBS_DIR}/logs/${id}.log"
+
+  after_pid=$(jq -r '.afterPid // empty' "$file" 2>/dev/null || true)
+  if [ -n "$after_pid" ]; then
+    start=$(now_epoch)
+    while kill -0 "$after_pid" 2>/dev/null; do
+      elapsed=$(( $(now_epoch) - start ))
+      if [ "$elapsed" -ge 3600 ]; then
+        break
+      fi
+      sleep 1
+    done
+  fi
+
+  # Hold the lock only for the restart itself, never while waiting for afterPid.
+  acquire_lock 300
+  trap release_lock EXIT INT TERM
+
+  file=$(job_file "$id") || exit 0
+  if [ "$(jq -r '.state // ""' "$file" 2>/dev/null || true)" = "done" ]; then
+    exit 0
+  fi
+
+  pitchfork supervisor start --force >> "$log" 2>&1 || true
+
+  local ok=0
+  for _ in $(seq 1 60); do
+    if pitchfork supervisor status >> "$log" 2>&1; then
+      ok=1
+      break
+    fi
+    sleep 0.5
+  done
+
+  # A normal `supervisor start` does not start boot_start daemons (that is
+  # boot-mode only), so bring back the daemons recorded on the job.
+  local -a daemons=()
+  local daemon attempt
+  while IFS= read -r -d '' daemon; do
+    daemons+=("$daemon")
+  done < <(jq -j '.argv[] | . + "\u0000"' "$file" 2>/dev/null)
+  if [ "$ok" -eq 1 ]; then
+    for daemon in "${daemons[@]}"; do
+      attempt=0
+      until pitchfork start --quiet "$daemon" >> "$log" 2>&1; do
+        attempt=$((attempt + 1))
+        if [ "$attempt" -ge 3 ]; then
+          ok=0
+          break
+        fi
+        sleep 1
+      done
+    done
+  fi
+
+  file=$(job_file "$id") || exit 0
+  local attempts
+  attempts=$(jq -r '.attempts // 0' "$file" 2>/dev/null || printf 0)
+  case "$attempts" in
+    "" | *[!0-9]*) attempts=0 ;;
+  esac
+
+  if [ "$ok" -eq 1 ]; then
+    job_transform "$file" "done" \
+      '.state = "done" | .finishedAt = $now | .lastError = null' \
+      --argjson now "$(now_epoch)"
+  else
+    attempts=$((attempts + 1))
+    job_transform "$file" pending \
+      '.state = "pending" | .attempts = $attempts | .lastError = "supervisor or daemons did not come back" | .notBefore = null' \
+      --argjson attempts "$attempts"
+  fi
+
+  release_lock
+  trap - EXIT INT TERM
+  return 0
+}
+
+cmd_enqueue() {
+  local kind=${1:-}
+  case "$kind" in
+    command | restart-supervisor) ;;
+    "") die "enqueue needs a kind: command or restart-supervisor" ;;
+    *) die "unknown job kind: ${kind}" ;;
+  esac
+  shift
+
+  local after_pid="" not_before="" have_argv=0
+  local -a argv=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --after-pid)
+        [ "$#" -ge 2 ] || die "--after-pid needs a PID"
+        after_pid=$2
+        shift 2
+        ;;
+      --not-before)
+        [ "$#" -ge 2 ] || die "--not-before needs an epoch second"
+        not_before=$2
+        shift 2
+        ;;
+      --help)
+        usage
+        exit 0
+        ;;
+      --)
+        shift
+        argv=("$@")
+        have_argv=1
+        break
+        ;;
+      -*)
+        die "unknown option: $1"
+        ;;
+      *)
+        argv=("$@")
+        have_argv=1
+        break
+        ;;
+    esac
+  done
+
+  if [ "$have_argv" -eq 0 ]; then
+    argv=()
+  fi
+
+  if [ "$kind" = "command" ] && [ "${#argv[@]}" -eq 0 ]; then
+    die "command jobs require argv after --"
+  fi
+  if [ "$kind" = "restart-supervisor" ]; then
+    local daemon
+    for daemon in "${argv[@]}"; do
+      case "$daemon" in
+        "" | [!A-Za-z0-9]* | *[!A-Za-z0-9._:-]*)
+          die "invalid daemon name: ${daemon}"
+          ;;
+      esac
+    done
+  fi
+  if [ -n "$after_pid" ] && ! validate_epoch "$after_pid"; then
+    die "--after-pid must be a PID (positive integer)"
+  fi
+  if [ -n "$not_before" ] && ! validate_epoch "$not_before"; then
+    die "--not-before must be an epoch second"
+  fi
+
+  ensure_dirs
+
+  local id now after_json not_json argv_json
+  id=$(new_id)
+  now=$(now_epoch)
+  after_json="null"
+  not_json="null"
+  if [ -n "$after_pid" ]; then
+    after_json=$after_pid
+  fi
+  if [ -n "$not_before" ]; then
+    not_json=$not_before
+  fi
+  if [ "${#argv[@]}" -eq 0 ]; then
+    argv_json='[]'
+  else
+    argv_json=$(printf '%s\n' "${argv[@]}" | jq -R . | jq -s .)
+  fi
+
+  jq -n \
+    --arg id "$id" \
+    --arg kind "$kind" \
+    --argjson argv "$argv_json" \
+    --argjson afterPid "$after_json" \
+    --argjson notBefore "$not_json" \
+    --argjson createdAt "$now" \
+    '{schema: 1, id: $id, kind: $kind, argv: $argv, afterPid: $afterPid,
+      notBefore: $notBefore, createdAt: $createdAt, attempts: 0,
+      state: "pending", lastError: null}' | write_job pending "$id"
+
+  printf '%s\n' "$id"
+}
+
+cmd_list() {
+  [ "$#" -eq 0 ] || die "list takes no arguments"
+  local -a files=()
+  local d f
+  if [ -d "$JOBS_DIR" ]; then
+    for d in pending running "done"; do
+      for f in "${JOBS_DIR}/${d}"/*.json; do
+        if [ -e "$f" ]; then
+          files+=("$f")
+        fi
+      done
+    done
+  fi
+  if [ "${#files[@]}" -eq 0 ]; then
+    printf '[]\n'
+    return 0
+  fi
+  jq -s 'sort_by(.createdAt)' "${files[@]}"
+}
+
+count_dir() {
+  local d=$1 n=0 f
+  for f in "${JOBS_DIR}/${d}"/*.json; do
+    if [ -e "$f" ]; then
+      n=$((n + 1))
+    fi
+  done
+  printf '%s' "$n"
+}
+
+cmd_status() {
+  [ "$#" -eq 0 ] || die "status takes no arguments"
+  local d
+  for d in pending running "done"; do
+    if [ -d "$JOBS_DIR" ]; then
+      printf '%s: %s\n' "$d" "$(count_dir "$d")"
+    else
+      printf '%s: 0\n' "$d"
+    fi
+  done
+}
+
+cmd_cancel() {
+  [ "$#" -eq 1 ] || die "cancel needs a job id"
+  local id=$1 file
+  file=$(job_file "$id") || die "no such job: ${id}"
+  job_transform "$file" "done" \
+    '.state = "canceled" | .finishedAt = $now' --argjson now "$(now_epoch)"
+  printf '%s\n' "$id"
+}
+
+main() {
+  local cmd=${1:-}
+  if [ "$#" -gt 0 ]; then
+    shift
+  fi
+
+  case "$cmd" in
+    enqueue) cmd_enqueue "$@" ;;
+    drain) cmd_drain "$@" ;;
+    list) cmd_list "$@" ;;
+    status) cmd_status "$@" ;;
+    cancel) cmd_cancel "$@" ;;
+    __restart) cmd_restart "$@" ;;
+    --help | -h)
+      usage
+      exit 0
+      ;;
+    "")
+      usage >&2
+      exit 1
+      ;;
+    *)
+      usage >&2
+      die "unknown command: ${cmd}"
+      ;;
+  esac
+}
+
+main "$@"

@@ -3,9 +3,10 @@
        (see private_dot_config/pitchfork); this only registers the login
        service against [settings.boot] executable, starts enabled daemons
        (a no-op when running) and stops disabled ones. A stale supervisor is
-       restarted by a detached watcher after this apply exits, because an
-       inline restart would kill the apply that runs under it. Renders empty —
-       nothing recorded, retried next apply — until pitchfork is on PATH. */ -}}
+       queued as a `df-jobs` job and restarted by the daily cron drain, never
+       inline: an inline restart would kill the apply that runs under it.
+       Renders empty — nothing recorded, retried next apply — until pitchfork
+       is on PATH. */ -}}
 {{- $openCode := dig "openCodeServer" false . -}}
 {{- $mcpproxy := and (eq .chezmoi.os "linux") (dig "mcpproxyGate" true .) -}}
 {{- /* df-skulk is ungated: always enabled. */ -}}
@@ -32,5 +33,5 @@ pf_start {{ . }}
 {{- range $disabled }}
 pf_stop {{ . }}
 {{- end }}
-pf_restart_stale_supervisor{{ range $enabled }} {{ . }}{{ end }}
+pf_enqueue_supervisor_restart{{ range $enabled }} {{ . }}{{ end }}
 {{ end -}}

@@ -227,6 +227,7 @@ The repository currently maps the model to mechanisms as follows:
 | Claude Desktop packs | On macOS, `df-skills package` zips each `package: true` skill from the same verified skill files the catalogue export writes, reduces `SKILL.md` frontmatter to the keys Claude Desktop accepts, and owns the ZIPs through its receipt, which records the pack projection revision so a projection change rebuilds them; the apply hook opens the pack directory in Finder when packs are created or replaced. The manifest resolves every item unpackaged on Linux, so Linux builds no packs and removes any an earlier apply built |
 | File reconciliation | `chezmoi apply` |
 | Lifecycle effects | Chezmoi hooks and ordered `run_`, `run_once_`, and `run_onchange_` scripts |
+| Deferred maintenance | `df-jobs` stores durable jobs under `~/.local/state/dotfiles/jobs`; a Pitchfork cron daemon (`global/df-jobs`) drains them daily at 03:00 supervisor-local time. Drains take an exclusive lock; `command` jobs are at-least-once, and `restart-supervisor` detaches into a new session because the drain is itself supervised. The apply only enqueues work that must not run inline |
 | External acquisition | Chezmoi externals, mise, package managers, and guarded secret retrieval |
 | Observation and diagnosis | `df-setup`, drift checks, health probes, and end-to-end validation |
 | Cross-machine convergence | Bootstrap, update tasks, fleet fan-out, and boot-time application |

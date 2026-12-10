@@ -19,6 +19,20 @@
 [settings.boot]
 executable = "{{ $pitchforkBin }}"
 {{  end -}}
+{{- /* Deferred maintenance queue. `df-jobs drain` runs daily at 03:00 in the
+      supervisor's local time; jobs are queued with `df-jobs enqueue` and the
+      apply only records them. The cron watcher registers this config-only
+      daemon, so it needs no boot_start or manual start. `retrigger = finish`
+      never overlaps, and a missed run catches up once after downtime. The
+      `restart-supervisor` handler detaches its own restart because a
+      supervised run cannot outlive the supervisor it restarts. */}}
+[daemons.df-jobs]
+run = "{{ $home }}/.local/bin/df-jobs drain"
+cron = { schedule = "0 0 3 * * *", retrigger = "finish", immediate = false }
+oneshot = true
+dir = "{{ $home }}"
+env = { HOME = "{{ $home }}", PATH = "{{ $path }}" }
+retry = 0
 {{- /* Ungated: skulk runs on every machine. */}}
 [daemons.df-skulk]
 run = "{{ $home }}/.local/bin/df-skulk-serve"

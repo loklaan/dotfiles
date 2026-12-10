@@ -35,7 +35,7 @@ runtimeTiers:
       tier: bootstrap
       lang: bash
 
-    # --- chezmoi/src/private_dot_local/bin (27) ---
+    # --- chezmoi/src/private_dot_local/bin (28) ---
     - path: chezmoi/src/private_dot_local/bin/executable_cw
       tier: runtime
       lang: deno
@@ -57,6 +57,9 @@ runtimeTiers:
     - path: chezmoi/src/private_dot_local/bin/executable_df-json-escape
       tier: runtime
       lang: deno
+    - path: chezmoi/src/private_dot_local/bin/executable_df-jobs
+      tier: runtime
+      lang: bash
     - path: chezmoi/src/private_dot_local/bin/executable_df-mcpproxy-serve
       tier: runtime
       lang: bash

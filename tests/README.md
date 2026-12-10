@@ -12,6 +12,7 @@ bash tests/mcp-catalogue.test.sh
 bash tests/checkout-sync.test.sh
 bash tests/install-source-guard.test.sh
 bash tests/skill-reconcile.test.sh
+bash tests/df-jobs.test.sh
 bash tests/pitchfork-lifecycle.test.sh
 zsh tests/terminal-restore.test.zsh
 (for test in tests/security-integrations/*.test.sh; do
@@ -181,11 +182,24 @@ And per `.agents/rules/chezmoi-apply-safety.md`: **no test may run
 branch on `lookPath`, so an apply under a degraded environment silently renders
 *different, wrong* files rather than failing.
 
+## Deferred jobs
+
+`df-jobs.test.sh` guards `chezmoi/src/private_dot_local/bin/executable_df-jobs`,
+the on-disk queue of deferred maintenance commands. Each case uses its own
+`DF_JOBS_DIR` and a `pitchfork` shim earlier in `PATH`, so it never touches the
+real queue or supervisor. It covers argv preservation (spaces, quotes, empty
+arguments), 0600 logs and 0700 state dirs, `--after-pid` and `--not-before`
+eligibility, the three-attempt failure backoff, and the locked-drain exit 75.
+The restart case proves `drain` returns before the supervisor teardown: the
+detached handler is the only caller of `pitchfork supervisor start --force`, it
+calls it exactly once, and the job ends `done`; an in-sync supervisor finishes
+the job without calling start at all. `command` jobs are at-least-once: a crash
+between execution and the state write re-runs them.
+
 ## Pitchfork lifecycle
 
-`pitchfork-lifecycle.test.sh` guards the deferred supervisor restart. After a
+`pitchfork-lifecycle.test.sh` guards the stale-supervisor hand-off. After a
 pitchfork bump the supervisor runs an older binary than the CLI; restarting it
 inline kills every daemon it owns, including the apply itself when the apply runs
-under `opencode serve`. The helper schedules the restart in a detached watcher
-that waits for the apply to exit, then restarts the supervisor and starts the
-enabled daemons.
+under `opencode serve`. The apply only enqueues a `restart-supervisor` job for the
+daily `df-jobs` cron drain, and never queues a duplicate while one is pending.
