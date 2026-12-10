@@ -19,6 +19,7 @@ zsh tests/terminal-restore.test.zsh
   bash "$test" || exit
 done)
 deno test -A --no-check chezmoi/src/private_dot_local/bin/executable_cw
+deno test -A --no-check chezmoi/src/private_dot_local/bin/executable_df-skills
 ```
 
 ## Security integrations
@@ -161,6 +162,16 @@ or commits ahead of `origin/main`, naming the files and commit count.
 `CONFIG_DISCARD_SOURCE_CHANGES=1` opts into discarding, and untracked files are
 preserved either way.
 
+## Skill lifecycle boundaries
+
+`deno test -A --no-check chezmoi/src/private_dot_local/bin/executable_df-skills`
+runs the in-file tests for the skills reconcile, packaging and export
+boundaries. The filesystem cases skip unless read and write are granted. Pack
+tests additionally skip unless `zip` and `unzip` are on `PATH`: only macOS
+provisions `zip` and only macOS resolves `package: true`, so Linux exercises
+every other boundary and never builds a pack. Archive fixtures set explicit
+modes, so their lock digests do not depend on the ambient umask.
+
 ## Harness hazards
 
 Both of these are silent-wrong-answer traps, not crashes:
@@ -175,7 +186,10 @@ Both of these are silent-wrong-answer traps, not crashes:
   resolved real binaries when shim behaviour would change. Never use a HOME
   override to sandbox `chezmoi init`; it can still overwrite the real machine
   config. `liveness.test.sh` redirects the snapshot directory through tmux's own
-  `@resurrect-dir` option for this reason. `XDG_STATE_HOME` is safe to override.
+  `@resurrect-dir` option for this reason. `XDG_STATE_HOME` is safe for agent
+  state, but mise stores its trusted-config set under it, so a per-case override
+  de-trusts the repo's `.mise.toml` and every mise shim on PATH fails; resolve
+  the real binary (as `liveness.test.sh` does for `jq`) before overriding it.
 
 And per `.agents/rules/chezmoi-apply-safety.md`: **no test may run
 `chezmoi apply`**. It writes rendered templates into `$HOME`, and templates

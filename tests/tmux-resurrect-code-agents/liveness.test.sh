@@ -16,7 +16,10 @@
 #| every mise-shimmed binary (jq here) try to reinstall itself and block       |
 #| forever — the same class of trap as truncating PATH. The snapshot directory  |
 #| is redirected through tmux's own @resurrect-dir option instead, which is    |
-#| the branch tcsa_resurrect_dir prefers. XDG_STATE_HOME is safe to override.  |
+#| the branch tcsa_resurrect_dir prefers. XDG_STATE_HOME only holds the agent  |
+#| state here, but mise keeps its trusted-config store there too, so a mise    |
+#| shim on PATH (jq) would refuse this repo's .mise.toml and break save.sh.    |
+#| The per-case PATH therefore carries a jq shim that execs the real install.  |
 #|----------------------------------------------------------------------------|
 
 set -uo pipefail
@@ -36,6 +39,14 @@ ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 
 live_start() { tcsa_normalise_ws "$(ps -o lstart= -p "$1" 2>/dev/null)"; }
+
+# Resolve the real jq install once, before any XDG_STATE_HOME override (see the
+# header). Falls back to PATH when mise is absent, which is the plain-binary CI
+# case.
+REAL_JQ="$(command -v jq)"
+if command -v mise >/dev/null 2>&1; then
+    REAL_JQ="$(mise which jq 2>/dev/null || printf '%s' "$REAL_JQ")"
+fi
 
 dead_pid() {
     local victim
@@ -93,7 +104,8 @@ run_save() {
         printf '  list-panes) cat %s ;;\n' "$(printf '%q' "$home/panes")"
         printf 'esac\n'
     } > "$shims/tmux"
-    chmod 755 "$shims/tmux"
+    { printf '#!/bin/sh\n'; printf 'exec %q "$@"\n' "$REAL_JQ"; } > "$shims/jq"
+    chmod 755 "$shims/tmux" "$shims/jq"
     env XDG_STATE_HOME="$home/state" PATH="$shims:$PATH" \
         bash "$LIB/save.sh" >/dev/null 2>&1
     cat "$home/resurrect/code-agent-sessions.json" 2>/dev/null

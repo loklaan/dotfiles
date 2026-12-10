@@ -4917,6 +4917,26 @@ Deno.test("named executable targets stay inside their provisioned root", () => {
 const filesystemIntegration =
   Deno.permissions.querySync({ name: "read" }).state === "granted" &&
   Deno.permissions.querySync({ name: "write" }).state === "granted";
+// Packs shell out to `zip` and `unzip`. Only macOS provisions `zip` in this
+// fleet, and only macOS resolves `package: true`, so a host without it can
+// exercise every other boundary but never a real pack build or removal.
+const onPath = (name: string) => {
+  let path = "";
+  try {
+    path = Deno.env.get("PATH") ?? "";
+  } catch {
+    return false;
+  }
+  return path.split(":").some((directory) => {
+    try {
+      return Deno.statSync(`${directory}/${name}`).isFile;
+    } catch {
+      return false;
+    }
+  });
+};
+const packageIntegration = filesystemIntegration &&
+  ["zip", "unzip"].every(onPath);
 type RuntimeDependencies =
   | FileSystem
   | PathService
@@ -5064,11 +5084,17 @@ const fixtureArchive = async (
   run: RegistryFixtureContext["run"],
 ) => {
   const input = `${locations.stateDir}/inputs/.inputs/archive`;
-  await Deno.mkdir(input, { recursive: true });
+  await Deno.mkdir(input, { recursive: true, mode: 0o755 });
+  await Deno.chmod(input, 0o755);
+  // Explicit modes keep the lock digest independent of the ambient umask: a
+  // frontmatter transform rewrites SKILL.md at 0644 regardless of how the
+  // fixture created it, so the fixture must create it the same way.
   await Deno.writeTextFile(
     `${input}/SKILL.md`,
     "---\nname: archive\ndescription: fixture\n---\n",
+    { mode: 0o644 },
   );
+  await Deno.chmod(`${input}/SKILL.md`, 0o644);
   const snapshot = await run(snapshotTree(input));
   const lock = {
     algorithm: "sha256" as const,
@@ -5189,7 +5215,7 @@ Deno.test({
 Deno.test({
   name:
     "authoritative packages create their directory and report unchanged on reapply",
-  ignore: !filesystemIntegration,
+  ignore: !packageIntegration,
   fn: async () => {
     await withRegistryFixture(
       async (
@@ -5247,7 +5273,7 @@ Deno.test({
 Deno.test({
   name:
     "authoritative packages replace changed desired archive bytes atomically",
-  ignore: !filesystemIntegration,
+  ignore: !packageIntegration,
   fn: async () => {
     await withRegistryFixture(
       async (
@@ -5302,7 +5328,7 @@ Deno.test({
 });
 Deno.test({
   name: "authoritative packages replace an unreceipted desired archive",
-  ignore: !filesystemIntegration,
+  ignore: !packageIntegration,
   fn: async () => {
     await withRegistryFixture(
       async (
@@ -5344,7 +5370,7 @@ Deno.test({
 Deno.test({
   name:
     "claude packs zip the projected SKILL.md and replace packs of an earlier projection",
-  ignore: !filesystemIntegration,
+  ignore: !packageIntegration,
   fn: async () => {
     await withRegistryFixture(
       async (
@@ -5421,7 +5447,7 @@ Deno.test({
 });
 Deno.test({
   name: "package=false removes a stale receipted archive and never rebuilds it",
-  ignore: !filesystemIntegration,
+  ignore: !packageIntegration,
   fn: async () => {
     await withRegistryFixture(
       async (
@@ -5467,7 +5493,7 @@ Deno.test({
 });
 Deno.test({
   name: "authoritative package opt-out removes its archive and receipt",
-  ignore: !filesystemIntegration,
+  ignore: !packageIntegration,
   fn: async () => {
     await withRegistryFixture(
       async (
@@ -5558,7 +5584,7 @@ Deno.test({
 Deno.test({
   name:
     "failed package builds clean staging and do not claim receipt ownership",
-  ignore: !filesystemIntegration,
+  ignore: !packageIntegration,
   fn: async () => {
     await withRegistryFixture(
       async ({ locations, packageResult, reconcile, writeManifest }) => {
@@ -6299,11 +6325,13 @@ const architectureIntegration = [architectureCatalogPath, architectureReceiptPat
 // deno-fmt-ignore
 const ArchitectureLock = Schema.Struct({ algorithm: Schema.Literal("sha256"), checksum: Schema.String, contentDigest: Schema.String, ref: Schema.String }), ArchitectureSource = Schema.Struct({ id: Schema.String, kind: Schema.Literal("archive"), url: Schema.String, lock: ArchitectureLock }), ArchitectureCatalog = Schema.Struct({ skillLifecycleDefaults: Schema.Struct({ sources: Schema.Struct({ "public-architecture": ArchitectureSource }) }) }), ArchitectureReceipt = Schema.Struct({ schema: Schema.Literal(1), sourceId: Schema.String, algorithm: Schema.Literal("sha256"), checksum: Schema.String, contentDigest: Schema.String, ref: Schema.String });
 // deno-fmt-ignore
-const architectureIdentity = { sourceId: "public-architecture", itemId: "lochy:coding:architecture", checksum: "47650b9424a4156417f35985c7439b2d05a8968b29cd8b2d4006dd3bee01cdcb", ref: "3cca18b368ae95cdbdebbff572ccafa662551015", rawContentDigest: "34ba18e67814df0ef29ce146b29f1a06a60beeeb767e5de3b7f1f689698d973d", transformedContentDigest: "ded4896f80226acee5cd49ce67e4b6647ac2487bca6c5cc3dfe33512f8fe9537", lockContentDigest: "ae17dfe032ceae470b938a043e46552e5e6c2fde5e132adf358619d60ee43027", transformedOwnershipDigest: "a21d844126be1e48fff891afd01f97ce440b513d75aaa484335acc984e0f0ef5" } as const;
+// Witness of the public archive the committed lock names: refresh these four
+// digests (and the two file tables) whenever the catalog lock is bumped.
+const architectureIdentity = { sourceId: "public-architecture", itemId: "lochy:coding:architecture", checksum: "c4196337dc2c690cf04edb44a614df4cedd314567d9ec776e799e45d611d28fc", ref: "d81f3a183412e71a5b1e84ca21bc1a35eea03a60", rawContentDigest: "ddcd740ee87025c0693debd0b4d3dbefcbf896ee2eed4698b736533a057268c6", transformedContentDigest: "0c3804d002712e2c9b53fdefccfb457152f1bde861831d9cc9e8af1689339374", lockContentDigest: "9643b5b160399a27fa33d4dcc79c5e5c3a642cc8b64327bff1a547a756eaa64b", transformedOwnershipDigest: "9e8c73f2d024b80afb2ec030edcc4f38d25add181ec4d716c392d53c66173088" } as const;
 // deno-fmt-ignore
-const architectureRawFiles = [{ relative: "HTML-REPORT.md", digest: "581e8bb5a521e46bbda8ca7e19b15948bed882187108092ebb90c62513b77528", mode: 0o644 }, { relative: "SKILL.md", digest: "d1ac25511a936ff4250a48dbcefda363837d6bb9321b3cba73df99fa37270a75", mode: 0o644 }, { relative: "agents/openai.yaml", digest: "c8cb20f68ebf0edb4e497bc11ae5fcaa196004e661cd189015b04f4109ced7f1", mode: 0o644 }] as const;
+const architectureRawFiles = [{ relative: "HTML-REPORT.md", digest: "581e8bb5a521e46bbda8ca7e19b15948bed882187108092ebb90c62513b77528", mode: 0o644 }, { relative: "SKILL.md", digest: "552240a5ab5cec6b67c15dd1ad6e9f6962b1bca6ce870059a8c2713760c20392", mode: 0o644 }, { relative: "agents/openai.yaml", digest: "c8cb20f68ebf0edb4e497bc11ae5fcaa196004e661cd189015b04f4109ced7f1", mode: 0o644 }] as const;
 // deno-fmt-ignore
-const architectureTransformedEntries = [{ relative: ".", kind: "directory", mode: 0o700, digest: null }, { relative: "HTML-REPORT.md", kind: "file", mode: 0o644, digest: "581e8bb5a521e46bbda8ca7e19b15948bed882187108092ebb90c62513b77528" }, { relative: "SKILL.md", kind: "file", mode: 0o644, digest: "c3f3e4a23db1755ef43b4b04074a90677e92c7a3f8ccc2edb66572977494a606" }, { relative: "agents", kind: "directory", mode: 0o755, digest: null }, { relative: "agents/openai.yaml", kind: "file", mode: 0o644, digest: "c8cb20f68ebf0edb4e497bc11ae5fcaa196004e661cd189015b04f4109ced7f1" }] as const;
+const architectureTransformedEntries = [{ relative: ".", kind: "directory", mode: 0o700, digest: null }, { relative: "HTML-REPORT.md", kind: "file", mode: 0o644, digest: "581e8bb5a521e46bbda8ca7e19b15948bed882187108092ebb90c62513b77528" }, { relative: "SKILL.md", kind: "file", mode: 0o644, digest: "0ff048a62fdc1f9d6dfe7af73ee71617d3ea0aa7335351ac042808f632c9c55c" }, { relative: "agents", kind: "directory", mode: 0o755, digest: null }, { relative: "agents/openai.yaml", kind: "file", mode: 0o644, digest: "c8cb20f68ebf0edb4e497bc11ae5fcaa196004e661cd189015b04f4109ced7f1" }] as const;
 // deno-fmt-ignore
 const architectureDigest = async (value: string): Promise<string> => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))).toHex();
 // deno-fmt-ignore
