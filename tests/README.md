@@ -210,6 +210,36 @@ calls it exactly once, and the job ends `done`; an in-sync supervisor finishes
 the job without calling start at all. `command` jobs are at-least-once: a crash
 between execution and the state write re-runs them.
 
+Newer guarantees, each with its own case:
+
+- **`--timeout SECONDS`** — command jobs may carry a per-job limit, stored as
+  `timeout` in the job JSON (null when unset). Execution is wrapped in
+  `timeout`/`gtimeout` with a ten-second `SIGKILL` grace after `SIGTERM`, so a
+  job that ignores `TERM` still cannot stall the drain. A timeout exit (124)
+  records `timed out after Ns` and follows the normal three-attempt backoff. On
+  a machine with neither binary the command runs untimed and the log says so;
+  the test skips (it does not pretend to pass) in that case. Invalid values —
+  non-numeric, zero, or `--timeout` on a `restart-supervisor` job — are
+  rejected before the queue is touched.
+- **Retention** — every `drain` prunes `done/` jobs whose `finishedAt` is older
+  than `DF_JOBS_RETENTION_DAYS` (default 30) together with
+  `logs/<id>.log`. It runs under the drain lock, falls back to the file mtime
+  when `finishedAt` is missing, and leaves a file alone when neither is
+  readable. The case pins an old job plus a timestamp-less one to show the
+  first is removed and the second is kept.
+- **`--unique`** — when a matching job is already pending/running/dispatched,
+  `enqueue` prints that job's id and exits 0 without writing a file. `command`
+  jobs compare kind *and* exact argv; `restart-supervisor` compares kind only,
+  since any supervisor restart supersedes another. The check is deliberately
+  lock-free (best effort) so `enqueue` never blocks behind a long drain, which
+  matches the queue's at-least-once posture. The restart case still enqueues
+  without `--unique`; duplicate suppression for the lifecycle hook lives in
+  `pitchfork-lifecycle.test.sh`.
+
+The drain schedule itself is data: `config.toml.tmpl` renders
+`cron.schedule` from `dig "jobsCron" "0 0 3 * * *" .`, so machine-local chezmoi
+data can stagger boxes without editing the template.
+
 ## Pitchfork lifecycle
 
 `pitchfork-lifecycle.test.sh` guards the stale-supervisor hand-off. After a

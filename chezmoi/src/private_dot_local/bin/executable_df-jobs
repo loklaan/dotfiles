@@ -6,7 +6,8 @@ IFS=$'\n\t'
 
 #/ Usage:
 #/   df-jobs enqueue <command|restart-supervisor> [--after-pid PID]
-#/                    [--not-before EPOCH] [--] [argv...]
+#/                    [--not-before EPOCH] [--unique]
+#/                    [--timeout SECONDS] [--] [argv...]
 #/   df-jobs drain
 #/   df-jobs list
 #/   df-jobs status
@@ -41,9 +42,23 @@ IFS=$'\n\t'
 #/     pending/ running/ done/   one JSON file per job
 #/     logs/<id>.log             stdout+stderr of the job
 #/
+#/   Every drain prunes finished jobs whose `finishedAt` is older than
+#/   DF_JOBS_RETENTION_DAYS (default 30), together with their logs. A job with
+#/   no parseable `finishedAt` falls back to its file mtime, and is left alone
+#/   when that is unreadable too. A value of 0 prunes every finished job on the
+#/   next drain; anything non-numeric falls back to 30.
+#/
 #/ Options:
 #/   --after-pid PID:    Wait until PID is gone before the job is eligible.
 #/   --not-before EPOCH: Do not run the job before this epoch second.
+#/   --timeout SECONDS:  (command only) Kill the job after SECONDS. Uses
+#/                       timeout(1) or gtimeout(1); without either the command
+#/                       runs untimed and the job log says so. A timeout exit is
+#/                       a failure and follows the normal three-attempt backoff.
+#/   --unique:           If a job with the same kind is already
+#/                       pending/running/dispatched, print its id and enqueue
+#/                       nothing (exit 0). `command` jobs also compare argv;
+#/                       `restart-supervisor` compares kind only.
 #/   --help:             Display this help message
 usage() { grep '^#/' "$0" | cut -c4-; }
 
@@ -65,6 +80,20 @@ die() {
 }
 
 now_epoch() { date +%s; }
+
+# File mtime as an epoch second, or non-zero when it cannot be read. GNU stat
+# first, then the BSD/macOS form.
+file_mtime() {
+  local f=$1 m=""
+  m=$(stat -c %Y "$f" 2>/dev/null || true)
+  if [ -z "$m" ]; then
+    m=$(stat -f %m "$f" 2>/dev/null || true)
+  fi
+  case "$m" in
+    "" | *[!0-9]*) return 1 ;;
+  esac
+  printf '%s\n' "$m"
+}
 
 new_id() {
   printf 'job-%s-%s-%s\n' \
@@ -229,10 +258,39 @@ run_command_job() {
   : >> "$log"
   chmod 0600 "$log"
 
+  # An optional per-job timeout. `timeout` is coreutils on Linux; on macOS it
+  # only exists as `gtimeout` alongside coreutils. With neither installed the
+  # job still runs, untimed, and the log records that so a surprised reader
+  # knows the limit was advisory rather than silently ignored.
+  local timeout_s timeout_bin=""
+  timeout_s=$(jq -r '.timeout // empty' "$running_file" 2>/dev/null || true)
+  case "$timeout_s" in
+    "" | *[!0-9]*) timeout_s="" ;;
+  esac
+  if [ -n "$timeout_s" ] && [ "$timeout_s" -eq 0 ]; then
+    timeout_s=""
+  fi
+  if [ -n "$timeout_s" ]; then
+    if command -v timeout >/dev/null 2>&1; then
+      timeout_bin=timeout
+    elif command -v gtimeout >/dev/null 2>&1; then
+      timeout_bin=gtimeout
+    else
+      printf 'df-jobs: no timeout(1) or gtimeout(1); running without the %ss timeout\n' \
+        "$timeout_s" >> "$log"
+      timeout_s=""
+    fi
+  fi
+
   # stdin is /dev/null so a job can never consume the drain's input; cwd is
-  # $HOME so a job does not inherit an arbitrary directory.
+  # $HOME so a job does not inherit an arbitrary directory. `-k 10` escalates
+  # to SIGKILL ten seconds after the TERM, so a job that ignores TERM cannot
+  # stall the drain forever.
   if (
     cd "${HOME:-/}" || exit 126
+    if [ -n "$timeout_bin" ]; then
+      exec "$timeout_bin" -k 10 "$timeout_s" "${argv[@]}"
+    fi
     exec "${argv[@]}"
   ) < /dev/null >> "$log" 2>&1; then
     rc=0
@@ -243,6 +301,8 @@ run_command_job() {
   if [ "$rc" -eq 0 ]; then
     job_transform "$running_file" "done" \
       '.state = "done" | .finishedAt = $now' --argjson now "$(now_epoch)"
+  elif [ -n "$timeout_bin" ] && [ "$rc" -eq 124 ]; then
+    record_command_failure "$running_file" "timed out after ${timeout_s}s"
   else
     record_command_failure "$running_file" "exit ${rc}"
   fi
@@ -317,6 +377,33 @@ pending_sorted() {
   done | sort -n -k1,1 | cut -f2-
 }
 
+# Remove finished jobs older than DF_JOBS_RETENTION_DAYS (default 30) and their
+# logs. Called from drain, so it runs under the drain lock. `finishedAt` is
+# authoritative; a file written before that field existed falls back to its
+# mtime. A file with neither a usable `finishedAt` nor a readable mtime is left
+# alone rather than deleted on a guess. One stat per candidate only, so the
+# common case (a young `done` file) costs a single stat.
+prune_finished_jobs() {
+  local days="${DF_JOBS_RETENTION_DAYS:-30}" cutoff f id ts
+  case "$days" in
+    "" | *[!0-9]*) days=30 ;;
+  esac
+  cutoff=$(( $(now_epoch) - days * 86400 ))
+  for f in "${JOBS_DIR}/done"/*.json; do
+    [ -f "$f" ] || continue
+    ts=$(jq -r 'if (.finishedAt | type) == "number" then .finishedAt else empty end' \
+      "$f" 2>/dev/null || true)
+    if [ -z "$ts" ]; then
+      ts=$(file_mtime "$f" || true)
+    fi
+    [ -n "$ts" ] || continue
+    [ "$ts" -le "$cutoff" ] || continue
+    id=$(basename "$f" .json)
+    rm -f "$f" "${JOBS_DIR}/logs/${id}.log" 2>/dev/null || true
+  done
+  return 0
+}
+
 cmd_drain() {
   [ "$#" -eq 0 ] || die "drain takes no arguments"
   ensure_dirs
@@ -358,6 +445,8 @@ cmd_drain() {
         ;;
     esac
   done
+
+  prune_finished_jobs
 
   release_lock
   trap - EXIT INT TERM
@@ -451,6 +540,35 @@ cmd_restart() {
   return 0
 }
 
+# Print the id of an active (pending/running/dispatched) job that --unique
+# should treat as the same work. `command` jobs match on kind and exact argv;
+# `restart-supervisor` matches on kind alone, because its argv is only the list
+# of daemons to start and any restart supersedes another.
+active_duplicate() {
+  local kind=$1 argv_json=$2 f state id
+  local -a dirs=(pending running)
+  local d
+  for d in "${dirs[@]}"; do
+    for f in "${JOBS_DIR}/${d}"/*.json; do
+      [ -f "$f" ] || continue
+      state=$(jq -r '.state // ""' "$f" 2>/dev/null || true)
+      case "$state" in
+        pending | running | dispatched) ;;
+        *) continue ;;
+      esac
+      [ "$(jq -r '.kind // ""' "$f" 2>/dev/null || true)" = "$kind" ] || continue
+      if [ "$kind" = "command" ]; then
+        jq -e --argjson argv "$argv_json" '.argv == $argv' "$f" >/dev/null 2>&1 \
+          || continue
+      fi
+      id=$(basename "$f" .json)
+      printf '%s\n' "$id"
+      return 0
+    done
+  done
+  return 1
+}
+
 cmd_enqueue() {
   local kind=${1:-}
   case "$kind" in
@@ -460,7 +578,7 @@ cmd_enqueue() {
   esac
   shift
 
-  local after_pid="" not_before="" have_argv=0
+  local after_pid="" not_before="" timeout_s="" unique=0 have_argv=0
   local -a argv=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -473,6 +591,15 @@ cmd_enqueue() {
         [ "$#" -ge 2 ] || die "--not-before needs an epoch second"
         not_before=$2
         shift 2
+        ;;
+      --timeout)
+        [ "$#" -ge 2 ] || die "--timeout needs a number of seconds"
+        timeout_s=$2
+        shift 2
+        ;;
+      --unique)
+        unique=1
+        shift
         ;;
       --help)
         usage
@@ -503,6 +630,9 @@ cmd_enqueue() {
     die "command jobs require argv after --"
   fi
   if [ "$kind" = "restart-supervisor" ]; then
+    if [ -n "$timeout_s" ]; then
+      die "--timeout is only valid for command jobs"
+    fi
     local daemon
     for daemon in "${argv[@]}"; do
       case "$daemon" in
@@ -518,19 +648,32 @@ cmd_enqueue() {
   if [ -n "$not_before" ] && ! validate_epoch "$not_before"; then
     die "--not-before must be an epoch second"
   fi
+  if [ -n "$timeout_s" ]; then
+    case "$timeout_s" in
+      "" | *[!0-9]*) die "--timeout must be a positive integer of seconds" ;;
+    esac
+    if [ "$timeout_s" -le 0 ]; then
+      die "--timeout must be a positive integer of seconds"
+    fi
+  fi
 
-  ensure_dirs
-
-  local id now after_json not_json argv_json
+  # --unique is best effort: the scan is not under the queue lock, so two
+  # concurrent enqueues can still both win. That matches the queue's existing
+  # at-least-once posture, and keeps enqueue from blocking on a long drain.
+  local id now after_json not_json timeout_json argv_json existing=""
   id=$(new_id)
   now=$(now_epoch)
   after_json="null"
   not_json="null"
+  timeout_json="null"
   if [ -n "$after_pid" ]; then
     after_json=$after_pid
   fi
   if [ -n "$not_before" ]; then
     not_json=$not_before
+  fi
+  if [ -n "$timeout_s" ]; then
+    timeout_json=$timeout_s
   fi
   if [ "${#argv[@]}" -eq 0 ]; then
     argv_json='[]'
@@ -538,16 +681,27 @@ cmd_enqueue() {
     argv_json=$(printf '%s\n' "${argv[@]}" | jq -R . | jq -s .)
   fi
 
+  if [ "$unique" -eq 1 ]; then
+    existing=$(active_duplicate "$kind" "$argv_json" || true)
+    if [ -n "$existing" ]; then
+      printf '%s\n' "$existing"
+      return 0
+    fi
+  fi
+
+  ensure_dirs
+
   jq -n \
     --arg id "$id" \
     --arg kind "$kind" \
     --argjson argv "$argv_json" \
     --argjson afterPid "$after_json" \
     --argjson notBefore "$not_json" \
+    --argjson timeout "$timeout_json" \
     --argjson createdAt "$now" \
     '{schema: 1, id: $id, kind: $kind, argv: $argv, afterPid: $afterPid,
-      notBefore: $notBefore, createdAt: $createdAt, attempts: 0,
-      state: "pending", lastError: null}' | write_job pending "$id"
+      notBefore: $notBefore, timeout: $timeout, createdAt: $createdAt,
+      attempts: 0, state: "pending", lastError: null}' | write_job pending "$id"
 
   printf '%s\n' "$id"
 }

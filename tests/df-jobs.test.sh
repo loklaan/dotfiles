@@ -101,6 +101,10 @@ force_not_before_now() {
   mv "$tmp" "$file"
 }
 
+has_timeout_binary() {
+  command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1
+}
+
 # ---------------------------------------------------------------------------
 
 case_command_runs() {
@@ -221,8 +225,124 @@ case_failure_backoff() {
   pass "a failing command retries with backoff and fails after three attempts"
 }
 
-case_restart_supervisor() {
-  local dir shims calls start elapsed job_id
+case_timeout() {
+  local dir job_id elapsed start file log
+  dir=$(new_dir)
+
+  if ! has_timeout_binary; then
+    printf 'SKIP: no timeout(1) or gtimeout(1); a timed job runs untimed by design\n'
+    return 0
+  fi
+
+  job_id=$(DF_JOBS_DIR="$dir" "$JOBS" enqueue command --timeout 1 -- /bin/sh -c 'sleep 30')
+
+  start=$(date +%s)
+  DF_JOBS_DIR="$dir" "$JOBS" drain
+  elapsed=$(( $(date +%s) - start ))
+  [ "$elapsed" -lt 10 ] || fail "drain blocked for ${elapsed}s on a timed-out job"
+
+  file="${dir}/pending/${job_id}.json"
+  [ -f "$file" ] || fail "timed-out job was not kept for a retry"
+  [ "$(jq -r '.state' "$file")" = "pending" ] || fail "timed-out job state is not pending"
+  [ "$(jq -r '.attempts' "$file")" = "1" ] || fail "timeout did not record attempts=1"
+  [ "$(jq -r '.timeout' "$file")" = "1" ] || fail "timeout was not preserved on the job"
+  case "$(jq -r '.lastError' "$file")" in
+    *timed\ out*) ;;
+    *) fail "timeout was not recorded as the failure: $(jq -r '.lastError' "$file")" ;;
+  esac
+
+  log="${dir}/logs/${job_id}.log"
+  [ -f "$log" ] || fail "timed-out job has no log"
+
+  force_not_before_now "$file"
+  DF_JOBS_DIR="$dir" "$JOBS" drain
+  force_not_before_now "$file"
+  DF_JOBS_DIR="$dir" "$JOBS" drain
+
+  [ -f "${dir}/done/${job_id}.json" ] || fail "repeated timeouts did not finish the job"
+  [ "$(jq -r '.state' "${dir}/done/${job_id}.json")" = "failed" ] \
+    || fail "repeated timeouts did not mark the job failed"
+
+  pass "a job past its --timeout is killed, drains without hanging, and retries"
+}
+
+case_retention() {
+  local dir recent stale_summary now old_ts log_recent log_old
+  dir=$(new_dir)
+  now=$(date +%s)
+  old_ts=$((now - 40 * 86400))
+
+  recent=$(DF_JOBS_DIR="$dir" "$JOBS" enqueue command -- /bin/sh -c 'true')
+  DF_JOBS_DIR="$dir" "$JOBS" drain
+  [ -f "${dir}/done/${recent}.json" ] || fail "retention fixture did not finish"
+  log_recent="${dir}/logs/${recent}.log"
+  : > "$log_recent"
+
+  # A finished job from 40 days ago, plus a done job with no usable timestamp
+  # but a fresh mtime: the first is pruned, the second must survive.
+  mkdir -p "${dir}/done" "${dir}/logs"
+  jq -n --arg id "job-old" --argjson ts "$old_ts" \
+    '{schema: 1, id: $id, kind: "command", argv: ["/bin/true"], afterPid: null,
+      notBefore: null, timeout: null, createdAt: ($ts - 60), attempts: 0,
+      state: "done", lastError: null, finishedAt: $ts}' \
+    > "${dir}/done/job-old.json"
+  chmod 0600 "${dir}/done/job-old.json"
+  log_old="${dir}/logs/job-old.log"
+  : > "$log_old"
+
+  jq -n '{schema: 1, id: "job-nots", kind: "command", argv: ["/bin/true"],
+    afterPid: null, notBefore: null, timeout: null, createdAt: 0, attempts: 0,
+    state: "done", lastError: null}' > "${dir}/done/job-nots.json"
+  chmod 0600 "${dir}/done/job-nots.json"
+
+  DF_JOBS_DIR="$dir" "$JOBS" drain
+
+  [ ! -e "${dir}/done/job-old.json" ] || fail "old done job was not pruned"
+  [ ! -e "$log_old" ] || fail "pruned job's log was left behind"
+  [ -e "${dir}/done/${recent}.json" ] || fail "recent done job was pruned"
+  [ -e "$log_recent" ] || fail "recent job's log was pruned"
+  [ -e "${dir}/done/job-nots.json" ] \
+    || fail "a done job with a fresh mtime and no finishedAt was pruned"
+
+  stale_summary=$(DF_JOBS_DIR="$dir" "$JOBS" status)
+  case "$stale_summary" in
+    *"done: 2"*) ;;
+    *) fail "unexpected queue counts after pruning: ${stale_summary}" ;;
+  esac
+
+  pass "drain prunes done jobs older than the retention window with their logs"
+}
+
+case_unique() {
+  local dir first dup other r1 r2 pending_cmds pending_restarts
+  dir=$(new_dir)
+
+  first=$(DF_JOBS_DIR="$dir" "$JOBS" enqueue command --unique -- /bin/sh -c 'true')
+  dup=$(DF_JOBS_DIR="$dir" "$JOBS" enqueue command --unique -- /bin/sh -c 'true')
+  [ "$dup" = "$first" ] || fail "--unique enqueued a duplicate command job: ${first} vs ${dup}"
+  pending_cmds=$(DF_JOBS_DIR="$dir" "$JOBS" list \
+    | jq '[.[] | select(.kind == "command" and .state == "pending")] | length')
+  [ "$pending_cmds" = "1" ] || fail "duplicate command job was written (${pending_cmds} pending)"
+
+  other=$(DF_JOBS_DIR="$dir" "$JOBS" enqueue command --unique -- /bin/sh -c 'false')
+  [ "$other" != "$first" ] || fail "--unique collapsed two different argv jobs"
+  pending_cmds=$(DF_JOBS_DIR="$dir" "$JOBS" list \
+    | jq '[.[] | select(.kind == "command" and .state == "pending")] | length')
+  [ "$pending_cmds" = "2" ] || fail "expected two distinct pending command jobs, got ${pending_cmds}"
+
+  # restart-supervisor compares kind only: a different daemon list is still the
+  # same work, because any supervisor restart supersedes another.
+  r1=$(DF_JOBS_DIR="$dir" "$JOBS" enqueue restart-supervisor --unique -- df-skulk)
+  r2=$(DF_JOBS_DIR="$dir" "$JOBS" enqueue restart-supervisor --unique -- df-opencode-serve)
+  [ "$r1" = "$r2" ] || fail "--unique enqueued a second restart for a different daemon list"
+  pending_restarts=$(DF_JOBS_DIR="$dir" "$JOBS" list \
+    | jq '[.[] | select(.kind == "restart-supervisor" and .state == "pending")] | length')
+  [ "$pending_restarts" = "1" ] || fail "expected one pending restart job, got ${pending_restarts}"
+
+  pass "--unique collapses an active duplicate but keeps distinct argv"
+}
+
+case_restart_supervisor() {  local dir shims calls start elapsed job_id
   dir=$(new_dir)
   shims=$(install_shims "$dir")
   calls="${dir}/calls"
@@ -352,6 +472,18 @@ case_bad_args() {
   DF_JOBS_DIR="$dir" "$JOBS" cancel nope >/dev/null 2>&1 || rc=$?
   [ "$rc" -ne 0 ] || fail "cancel of a missing job succeeded"
 
+  rc=0
+  DF_JOBS_DIR="$dir" "$JOBS" enqueue command --timeout abc -- /bin/true >/dev/null 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || fail "--timeout accepted a non-numeric value"
+
+  rc=0
+  DF_JOBS_DIR="$dir" "$JOBS" enqueue command --timeout 0 -- /bin/true >/dev/null 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || fail "--timeout accepted zero"
+
+  rc=0
+  DF_JOBS_DIR="$dir" "$JOBS" enqueue restart-supervisor --timeout 5 -- df-skulk >/dev/null 2>&1 || rc=$?
+  [ "$rc" -ne 0 ] || fail "restart-supervisor accepted --timeout"
+
   [ ! -d "${dir}/pending" ] || fail "rejected enqueue still created a queue"
 
   pass "bad arguments exit non-zero without touching the queue"
@@ -361,6 +493,9 @@ case_command_runs
 case_after_pid
 case_not_before
 case_failure_backoff
+case_timeout
+case_retention
+case_unique
 case_restart_supervisor
 case_supervisor_current
 case_concurrent_drain

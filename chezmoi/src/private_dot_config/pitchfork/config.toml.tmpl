@@ -19,16 +19,19 @@
 [settings.boot]
 executable = "{{ $pitchforkBin }}"
 {{  end -}}
-{{- /* Deferred maintenance queue. `df-jobs drain` runs daily at 03:00 in the
+{{- /* Deferred maintenance queue. `df-jobs drain` runs on a cron schedule in the
       supervisor's local time; jobs are queued with `df-jobs enqueue` and the
-      apply only records them. The cron watcher registers this config-only
-      daemon, so it needs no boot_start or manual start. `retrigger = finish`
-      never overlaps, and a missed run catches up once after downtime. The
-      `restart-supervisor` handler detaches its own restart because a
-      supervised run cannot outlive the supervisor it restarts. */}}
+      apply only records them. The schedule is data, not a literal: machine-local
+      chezmoi data can override `jobsCron` (six-field cron, seconds first) to
+      stagger boxes, and the default below is 03:00 local. The cron watcher
+      registers this config-only daemon, so it needs no boot_start or manual
+      start. `retrigger = finish` never overlaps, and a missed run catches up
+      once after downtime. The `restart-supervisor` handler detaches its own
+      restart because a supervised run cannot outlive the supervisor it
+      restarts. */}}
 [daemons.df-jobs]
 run = "{{ $home }}/.local/bin/df-jobs drain"
-cron = { schedule = "0 0 3 * * *", retrigger = "finish", immediate = false }
+cron = { schedule = "{{ dig "jobsCron" "0 0 3 * * *" . }}", retrigger = "finish", immediate = false }
 oneshot = true
 dir = "{{ $home }}"
 env = { HOME = "{{ $home }}", PATH = "{{ $path }}" }
