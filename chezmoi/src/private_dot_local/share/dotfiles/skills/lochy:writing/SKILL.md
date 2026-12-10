@@ -1,9 +1,10 @@
 ---
 name: lochy:writing
-description: Write in Lochy's personal tone of voice. Supports Slack DMs, help channel replies, stakeholder updates, PR descriptions, and collaborative document authoring (specs, proposals, decision docs). Use when asked to write, draft, compose, or co-author a message, document, PR description, or written communication as Lochy. Also owns the opt-in `STE` mode — say "STE" to rewrite machine-facing text (error messages, tool descriptions, system prompts, agent instructions) into ASD-STE100 Simplified Technical English.
+description: Write in Lochy's personal tone of voice. Supports Slack DMs, help channel replies, stakeholder updates, PR descriptions, and collaborative document authoring (specs, proposals, decision docs). Use when asked to write, draft, compose, or co-author a message, document, PR description, or written communication as Lochy. Also owns the opt-in `STE` mode — say "STE" to rewrite machine-facing text (error messages, tool descriptions, system prompts, agent instructions) into ASD-STE100 Simplified Technical English. Also owns the opt-in `action-first` output mode for action-led replies.
 attribution:
   - https://github.com/anthropics/skills/tree/main/skills/doc-coauthoring
   - https://github.com/danyuchn/asd-ste100-skill
+  - https://github.com/ayghri/i-have-adhd
 ---
 
 # Writing as Lochy
@@ -66,6 +67,16 @@ this", not a dense draft. Everything above stays in Lochy's voice unless `STE` i
 While it is active, everything above is suspended. STE optimises for one possible reading;
 the Lochy voice optimises for warmth and momentum. They do not blend — do not apply STE to
 Slack comms, PR descriptions, specs, or proposals.
+
+## Opt-in: `action-first` output mode
+
+Say **`action-first`** (or `/action-first`, "action-first mode"; the alias "i have ADHD"
+also works) to shape replies around the next action: answer first, numbered steps, one
+concrete next action, short visible lists. See
+[action-first.md](references/action-first.md).
+
+This mode overrides the default message cadence and the Output rule. It does not change
+facts or precision. Turn it off with "stop action-first mode" or "normal mode".
 
 ## Do
 
