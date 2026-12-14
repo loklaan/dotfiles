@@ -64,6 +64,10 @@ micro = "latest"
 node = "26.13.1"
 # OpenCode 2. Pinned to the major line; Renovate/mise.lock own the exact build.
 opencode = "2"
+# The repo's lint and format hooks invoke `pnpm exec`. Without a request here
+# mise has two pnpm builds installed and no way to choose one, so every `pnpm`
+# call dies before running — which silently pushes commits onto --no-verify.
+pnpm = "12.18.0"
 python = "3.14"
 ripgrep = "latest"
 rust = "1.100.1"
