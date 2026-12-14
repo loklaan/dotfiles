@@ -57,7 +57,7 @@
                             "mcps": []
                         },
                         "designer": {
-                            "model": "opencode-go/kimi-k2.7-code",
+                            "model": "opencode-go/glm-5.4",
                             "skills": [],
                             "mcps": []
                         },
@@ -80,29 +80,29 @@
                             "variant": "thinking"
                         },
                         "oracle": {
-                            "model": "opencode-go/qwen3.7-max",
+                            "model": "opencode-go/qwen3.8-max",
                             "variant": "max"
                         },
                         "librarian": {
-                            "model": "opencode-go/deepseek-v4-flash",
+                            "model": "opencode-go/deepseek-v4.1-flash",
                             "variant": "high",
                             "mcps": [
                                 "mcpproxy"
                             ]
                         },
                         "explorer": {
-                            "model": "opencode-go/deepseek-v4-flash",
+                            "model": "opencode-go/deepseek-v4.1-flash",
                             "variant": "high"
                         },
                         "designer": {
-                            "model": "opencode-go/kimi-k2.7-code"
+                            "model": "opencode-go/glm-5.4"
                         },
                         "fixer": {
-                            "model": "opencode-go/deepseek-v4-flash",
+                            "model": "opencode-go/deepseek-v4.1-flash",
                             "variant": "high"
                         },
                         "observer": {
-                            "model": "opencode-go/mimo-v2.5"
+                            "model": "opencode-go/mimo-v2.6-flash"
                         }
                     },
                     "cheap": {
