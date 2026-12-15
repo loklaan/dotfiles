@@ -50,7 +50,8 @@ reintroduce one without a reason that survives the reasons they were removed:
 OpenCode 1 plugins do not load in OpenCode 2. Local plugins use a default export
 with `{ id, setup(ctx) }`:
 
-- hooks: `ctx.tool.hook("execute.before", …)`, `ctx.session.hook("prompt", …)`
+- hooks: `ctx.tool.hook("execute.before", …)`, `ctx.session.hook("prompt", …)`,
+  `ctx.session.hook("title", …)`
 - events: `ctx.event.subscribe({ signal })`; payloads are `{ type, data }`
 - cleanup: return a function from `setup`
 - tools: `ctx.tool.transform((editor) => editor.add({ … }))`
@@ -62,6 +63,19 @@ contract test): `session.created` carries `data.sessionID` and, for a child,
 
 Plugins are pinned exactly. The old OMO cache-busting bridge is deleted with
 OMO; changing the pin triggers a reinstall on the next launch.
+
+### Session topics
+
+`dotfiles:session-topics` (`session-topics.ts`) is a global plugin that is
+opt-in per project. When the project root (`ctx.location.project.directory`) has
+`.opencode/session-topics.json` (`{ version, topics: [{ name, description }] }`),
+its `title` hook receives `{ sessionID, model, system, messages, options }` and
+maps the session's first message to a parent topic. It asks the title model once
+via `experimental.generate.text` for classification, appends a new topic when
+none fits, reuses a stored per-session mapping, and otherwise fails open with the
+existing topic list. It adds one `{ type: "text", text }` part to `event.system`
+to prefix the title as `<Topic>: <title>`. Without that file it does nothing; a
+malformed file is logged and left untouched. Tests: `tests/session-topics/`.
 
 ## Session history
 

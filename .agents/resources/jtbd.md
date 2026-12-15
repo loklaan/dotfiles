@@ -81,8 +81,8 @@ The old OMO plugin and its `@latest` cache bridge are gone.
 **Validation:**
 1. **Plugins are registered:** `opencode plugin list` shows
    `oh-my-opencode-slim` at the pinned version plus the local plugins
-   (`dotfiles:rtk`, `dotfiles:tmux-resurrect`, `dotfiles:webtools`,
-   `dotfiles:websearch`, `changed-files`).
+   (`dotfiles:rtk`, `dotfiles:session-topics`, `dotfiles:tmux-resurrect`,
+   `dotfiles:webtools`, `dotfiles:websearch`, `changed-files`).
 2. **Agents are loaded:** `opencode debug agents` lists `orchestrator`, `fixer`,
    `explorer`, `librarian`, `oracle`, `designer`, and `observer`.
    - PASS: every specialist is present. A missing roster means the plugin did

@@ -8,6 +8,7 @@ Run everything:
 ```bash
 bash tests/tmux-resurrect-code-agents/liveness.test.sh
 deno test -A --no-check tests/tmux-resurrect-code-agents/
+deno test -A --no-check tests/session-topics/
 bash tests/mcp-catalogue.test.sh
 bash tests/checkout-sync.test.sh
 bash tests/install-source-guard.test.sh
@@ -88,6 +89,18 @@ alternate screen and turn mouse reporting off. `TERM_RESTORE_HOOK=<file>` runs
 it against another revision of the hook. The terminal checks are skipped when
 `tmux` is not on `PATH`.
 One-shot ssh commands (a remote command without `-t`) stay quiet.
+
+## Session topics
+
+`plugin.test.ts` guards the global `dotfiles:session-topics` title hook in
+isolation with a mocked plugin context: plugin id and cleanup, existing-topic
+match and canonical spelling, new-topic append and persistence, stored-mapping
+reuse without reclassifying, fail-open classifier paths, both title-prompt
+frames, and the global-safety rules. A project with no
+`.opencode/session-topics.json` is left alone (no system part, no file or
+directory created, no classifier call); a malformed file is never clobbered; a
+valid empty list still classifies and writes. Like the tmux-resurrect plugin, it
+runs under Deno with `--no-check` (see below).
 
 ## tmux-resurrect-code-agents
 

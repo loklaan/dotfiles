@@ -60,9 +60,9 @@ no second config directory, database override, or wrapper.
   unified database; `df-agent-state` reads its `session_v2` table.
 - Plugins: OpenCode 2 API only. `oh-my-opencode-slim` is pinned in
   `modify_private_opencode.json` and `modify_cli.json`; local plugins are
-  `rtk.ts`, `tmux-resurrect.ts`, `webtools.js`, `websearch/`, and the
-  `changed-files` TUI symlink. V1 plugins (`oh-my-openagent`, the llmproxy work
-  plugin) do not load and are gone.
+  `rtk.ts`, `session-topics.ts`, `tmux-resurrect.ts`, `webtools.js`,
+  `websearch/`, and the `changed-files` TUI symlink. V1 plugins
+  (`oh-my-openagent`, the llmproxy work plugin) do not load and are gone.
 - LSP: OpenCode 2 accepts `lsp` configuration but does not run language servers
   or expose LSP tools. Do not reintroduce an `lsp` block expecting behaviour.
 
