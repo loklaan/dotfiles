@@ -430,7 +430,7 @@ specifiers = ["0.1.0"]
 [[tools.opencode]]
 version = "2.5.1"
 backend = "github:anomalyco/opencode"
-specifiers = ["2"]
+specifiers = ["2.5.1"]
 
 [tools.opencode.options]
 version_prefix = "v"
