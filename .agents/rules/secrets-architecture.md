@@ -25,7 +25,7 @@ for actionable guidance.
 
 ## Data Variables
 
-`.chezmoi.toml.tmpl` defines:
+`chezmoi/src/.chezmoi.toml.tmpl` defines:
 - `bwsTokenPath` — absolute path to the token file
 - `bwsId*` variables — Bitwarden secret UUIDs (not the secrets themselves)
 
@@ -144,8 +144,8 @@ time.
   apply with `jq` provisions clients in one pass; missing `jq` leaves existing
   state untouched.
 - Never put the key in argv: Claude Desktop uses `--header-file`; Codex and
-  OpenCode carry it in config. Codex's config has a private file attribute;
-  OpenCode relies on its private `.config` parent.
+  OpenCode carry it in config. Both rendered configs have private source/file
+  attributes (`modify_private_...`), so the rendered targets are private files.
 
 See [MCP Authentication](../resources/mcp-authentication.md) for ownership,
 failure cases, secret-safe probes and rotation. Upstream credentials and
@@ -160,8 +160,10 @@ quarantine state are separate.
   ownership, regular-file, symlink and destination checks; do not restore
   shared-temp or newest-log discovery.
 - Credential merges use private same-directory intermediates and atomic
-  replacement. OpenCode's auth modifier is a `private_` file; empty BWS results
-  leave existing credentials unchanged. Never dump credential-bearing configs.
+  replacement. There is no OpenCode auth modifier or `auth.json`; when the
+  provider API key secret is empty, the OpenCode template drops the keyed
+  provider block (fail-closed) rather than preserving stale credentials.
+  Never dump credential-bearing configs.
 
 ## Files
 

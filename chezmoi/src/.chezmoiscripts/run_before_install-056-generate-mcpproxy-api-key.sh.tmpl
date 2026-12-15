@@ -25,11 +25,12 @@ setup_session_logging "$(basename "$0")" "mcpproxy"
 #/   itself. On a genuinely fresh machine that means every client renders
 #/   with an empty Authorization header on the FIRST apply — even though
 #/   require_mcp_auth correctly renders true (fail-closed). MCPProxy only
-#/   ever generates its own api_key when it first starts, which happens in
-#/   run_after_install-056-mcpproxy-daemon.sh.tmpl — a run_after_ script
-#/   that runs AFTER all file materialisation, too late to help that first
-#/   apply. A second apply was previously required to actually provision
-#/   clients.
+#/   ever generates its own api_key when it first starts — on Linux the
+#/   `df-mcpproxy-serve` Pitchfork daemon started by
+#/   run_onchange_after_install-056-pitchfork-daemons.sh.tmpl, on macOS the
+#/   MCPProxy.app GUI app — both of which happen AFTER all file
+#/   materialisation, too late to help that first apply. A second apply was
+#/   previously required to actually provision clients.
 #/
 #/   run_before_ scripts are the one primitive that runs before ALL target
 #/   materialisation, regardless of ASCII position. Seeding the key here
@@ -130,7 +131,7 @@ main() {
   fi
 
   # Suspend xtrace around key generation/handling so DEBUG=1 never echoes the
-  # secret to the log, mirroring the opencode-auth script's convention.
+  # secret to the log.
   local xtrace_was_enabled=0
   case "$-" in
     *x*) xtrace_was_enabled=1; set +x ;;

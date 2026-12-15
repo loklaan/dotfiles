@@ -2002,7 +2002,7 @@ const selectMigrateTransfer = <E, R>(
 ): Effect.Effect<number, E, R> =>
   Effect.gen(function* () {
     yield* env.warn(
-      "Migration includes shell history. These files may contain credentials or session tokens.",
+      "Migration includes selected state such as shell history or agent session state. These files may contain credentials or session tokens.",
     );
     yield* env.write("\nTransfer method\n\n");
     yield* env.write("  1) rsync  — pull directly over SSH\n");

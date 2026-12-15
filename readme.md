@@ -132,7 +132,8 @@ tracing even with `DEBUG=1`. The details live in
 ### MCP authentication
 
 MCPProxy requires its own machine-local bearer key, even on loopback. A full
-apply seeds a missing key and configures clients, leaving existing keys alone;
+apply seeds a missing key (with `jq` available) and configures clients, leaving
+existing keys alone;
 `mise run update` rotates the key when `df-mcpproxy-rotate-key --check` says it is
 due. Rotate headlessly with `mise run mcp:rotate-key`. Client setup, safe checks
 and rotation: [MCP Authentication](.agents/resources/mcp-authentication.md).

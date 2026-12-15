@@ -42,8 +42,9 @@ homes, and replace service managers or tool shims with PATH-prepended fakes. The
 MCP suite starts an upstream-free proxy on a random loopback port, then stops it
 and removes its scratch state. It does not contact the user's running proxy.
 
-The `cw` in-file tests cover archive privacy, partial-transfer cleanup, preserved
-error causes and explicit tar consent using injected filesystem/process
+The `cw` in-file migrate tests cover private local archive creation and modes,
+cleanup of a partially-created local directory, and the remote script's private
+state creation/cleanup and bash syntax, using injected filesystem
 implementations. They do not migrate real state. Run just these cases with:
 
 ```bash
@@ -54,9 +55,9 @@ deno test -A --filter migrate chezmoi/src/private_dot_local/bin/executable_cw
 
 `mcp-catalogue.test.sh` renders the MCPProxy config and every client projection
 (OpenCode, Claude Desktop, Codex, and the plugin's `disabled_mcps`) for
-darwin/linux × work/personal. Every client must get the
-same lane set. It checks the catalogue conditions (otter work-only, pushbullet
-only when its token resolves, and untrusted). A shim `bws` and a fake
+darwin/linux × personal, the only profile that exists. Every client must get the
+same lane set. It checks the catalogue conditions (pushbullet only when its token
+resolves, and untrusted). A shim `bws` and a fake
 `bws-get-or-empty` stand in for real secret resolution. It covers machine-local
 `mcpServersLocal`/`mcpStdioServers` merging and conflicts. It checks the Codex
 legacy-block migration and that re-rendering is stable, and that re-init carries

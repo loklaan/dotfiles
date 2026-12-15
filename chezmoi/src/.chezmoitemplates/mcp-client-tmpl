@@ -13,10 +13,11 @@
        client  opencode | claude-desktop | codex | oh-my-opencode-slim
 
      Output: a JSON object of entries keyed by name. For codex the output is
-     TOML text: one [mcp_servers.<name>] table per lane. For the two OpenCode
-     plugins the output is their `disabled_mcps` JSON list: each built-in MCP
-     the plugin would register directly (.mcpPluginBuiltins) whose
-     replacement is in the merged catalogue, so it is reached via the proxy. */ -}}
+     TOML text: one [mcp_servers.<name>] table per lane. For the OpenCode
+     plugin (oh-my-opencode-slim) the output is its `disabled_mcps` JSON
+     list: each built-in MCP the plugin would register directly
+     (.mcpPluginBuiltins) whose replacement is in the merged catalogue, so it
+     is reached via the proxy. */ -}}
 {{- $d := .data -}}
 {{- $client := .client -}}
 {{- $apiKey := includeTemplate "mcpproxy-api-key-tmpl" $d | trim -}}

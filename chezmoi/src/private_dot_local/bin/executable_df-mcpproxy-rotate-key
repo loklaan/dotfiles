@@ -9,7 +9,7 @@ IFS=$'\n\t'
 source "${HOME}/.local/lib/bash-logging.sh"
 
 #/ Usage:
-#/   df-mcpproxy-rotate-key [--force]
+#/   df-mcpproxy-rotate-key [--check] [--if-due] [--force]
 #/
 #/ Description:
 #/   Rotate MCPProxy's machine-local bearer key without manual editing.

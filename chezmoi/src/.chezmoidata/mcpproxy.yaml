@@ -9,8 +9,9 @@
 #   3. Projection: `.chezmoitemplates/mcp-catalogue-tmpl` returns the merged,
 #      filtered set. Only MCPProxy (~/.mcpproxy/mcp_config.json) receives the
 #      server details. `.chezmoitemplates/mcp-client-tmpl` gives every client
-#      (OpenCode 1/2, Claude Desktop, Codex) the single proxy
-#      lane `mcpproxy` -> /mcp/. MCPProxy itself gets no profiles.
+#      (OpenCode, Claude Desktop, Codex) the single proxy lane `mcpproxy`:
+#      OpenCode dials `<origin>/mcp/all/`, Claude Desktop and Codex dial
+#      `<origin>/mcp/`. MCPProxy itself gets no profiles.
 #
 # Entry shape. Every key other than the meta keys (when, trust, envSecrets,
 # headerSecrets) passes through to MCPProxy untouched:
@@ -26,7 +27,8 @@
 #                  as oauth.callback_base_url; leave client_id empty to let
 #                  DCR register the client. Never set redirect_uri: it is
 #                  loopback-only and MCPProxy derives it itself.
-#   when           machineProfile: work|personal (or a list), os: darwin|linux
+#   when           machineProfile: personal (the only defined profile, or a
+#                  list), os: darwin|linux
 #                  (or a list), requiresSecret: <bwsId data key>. The last one
 #                  drops the server unless that secret resolves.
 #   trust          auto (default) sets trust_mode=auto; none leaves it unset

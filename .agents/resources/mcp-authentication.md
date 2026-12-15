@@ -32,15 +32,14 @@ Keep seeding **before targets** to avoid requiring two applies. Applies never ro
 |---|---|
 | Claude Desktop | `mcp-remote@latest --header-file ~/.mcpproxy/mcp-client-headers` |
 | Codex | `~/.codex/config.toml`: `http_headers.Authorization` |
-| OpenCode V1 | `mcp.mcpproxy.headers.Authorization` |
-| OpenCode V2 | `mcp.servers.mcpproxy.headers.Authorization`, from the same `mcp-client-tmpl` projection |
+| OpenCode | `~/.config/opencode/opencode.json`: `mcp.servers.mcpproxy.headers.Authorization`, from the shared `mcp-client-tmpl` projection |
 
 - Real keys never enter argv: Claude Desktop passes a file path; others read config.
-  Proxy/header/Codex files have `private_` attributes. OpenCode relies on its
-  private `.config` ancestor, **not** an explicit 0600 file attribute.
+  Proxy/header/Codex/OpenCode configs all have `private_` file attributes
+  (OpenCode from `modify_private_opencode.json`).
 - `chezmoi/src/.chezmoitemplates/mcp-client-tmpl` owns every client projection from the
   same lane, including auth. `chezmoi/src/private_dot_config/opencode/modify_private_opencode.json`
-  consumes it directly, so V1/V2 headers cannot drift.
+  consumes it directly through the single OpenCode projection.
 - `chezmoi/src/dot_codex/modify_private_config.toml` is a private marked-section
   modifier: it keeps Codex-owned settings outside the managed block while the
   block carries `http_headers.Authorization`. It creates config, not the Codex
@@ -215,12 +214,12 @@ The command never prints the key, never passes it in argv, and does not open
 session logging. Clients pick up the new key when the apply renders them; already
 running client sessions may need a reconnect after the proxy restart. If the
 proxy is not running, rotation still completes and the next launch uses the new
-key.
+key. Never paste keys into commands, reports or tickets.
 
 ## Related credentials and logs
 
 [Secrets Architecture](../rules/secrets-architecture.md) owns logging/xtrace and
-private atomic-write invariants. OpenCode V2 owns its own credentials; chezmoi
+private atomic-write invariants. OpenCode owns its own credentials; chezmoi
 no longer renders an auth modifier or an `auth.json`, so there are no account-key
 entries to merge here. Only the provider's API key reaches configuration, as
 described in [JTBD](../resources/jtbd.md).
