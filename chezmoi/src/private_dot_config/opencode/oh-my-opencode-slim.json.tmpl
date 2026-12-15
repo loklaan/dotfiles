@@ -11,5 +11,5 @@
 {{- $config = set $config "webfetch" (merge (dict "enabled" false) (dig "webfetch" (dict) $config)) -}}
 {{- /* Expanded TUI sidebar layout (the plugin defaults to compact). */ -}}
 {{- $config = set $config "compactSidebar" false -}}
-{{- $config = set $config "$schema" "https://unpkg.com/oh-my-opencode-slim@3.0.1/oh-my-opencode-slim.schema.json" -}}
+{{- $config = set $config "$schema" "https://unpkg.com/oh-my-opencode-slim@3.0.9/oh-my-opencode-slim.schema.json" -}}
 {{ $config | toPrettyJson }}

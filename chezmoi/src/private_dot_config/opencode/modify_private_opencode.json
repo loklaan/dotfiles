@@ -27,7 +27,7 @@
 
 {{- /* Agent plugin. Keep the pin in step with modify_cli.json. */ -}}
 {{- $config = unset $config "plugin" -}}
-{{- $config = $config | setValueAtPath "plugins" (list "oh-my-opencode-slim@3.0.1") -}}
+{{- $config = $config | setValueAtPath "plugins" (list "oh-my-opencode-slim@3.0.9") -}}
 
 {{- /* V2's built-in explore/general agents are replaced by the plugin's
        specialists; leaving them enabled doubles the delegated roster. */ -}}

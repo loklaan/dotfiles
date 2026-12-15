@@ -76,11 +76,11 @@
                     },
                     "opencode-go": {
                         "orchestrator": {
-                            "model": "opencode-go/minimax-m3",
+                            "model": "opencode-go/minimax-m4",
                             "variant": "thinking"
                         },
                         "oracle": {
-                            "model": "opencode-go/qwen3.8-max",
+                            "model": "opencode-go/qwen4-max",
                             "variant": "max"
                         },
                         "librarian": {

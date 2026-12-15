@@ -74,7 +74,7 @@ were merged with OpenCode's own `session export`/`import`; see
 
 ## Plugin Versioning
 
-Plugins are pinned exactly (`oh-my-opencode-slim@3.0.1`), so there is no
+Plugins are pinned exactly (`oh-my-opencode-slim@3.0.9`), so there is no
 `@latest` re-resolution and no cache-busting bridge. OpenCode keeps an installed
 copy under `~/.cache/opencode/npm/`; changing the pin is what triggers a fresh
 install on the next launch. Bump all occurrences together:
