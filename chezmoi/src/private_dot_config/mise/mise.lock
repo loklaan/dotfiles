@@ -46,24 +46,27 @@ url = "https://github.com/ast-grep/ast-grep/releases/download/0.51.3/app-x86_64-
 url_api = "https://api.github.com/repos/ast-grep/ast-grep/releases/assets/753390489"
 
 [[tools.bitwarden]]
-version = "2026.10.1"
+version = "2026.11.2"
 backend = "aqua:bitwarden/clients"
-specifiers = ["2026.10.1"]
+specifiers = ["2026.11.2"]
 
 [tools.bitwarden."platforms.linux-x64"]
-checksum = "sha256:eb09c3715291c21cf744819b873a255c1247b1b8b45bae138621a644ec7ad8f5"
-url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.10.1/bw-linux-2026.10.1.zip"
-url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/688476344"
+checksum = "sha256:977bd4e52e0164285cd0567fc1767d5ce768eb325ca3cf6fde07ae0782f480c1"
+checksum_source = "mise-versions"
+url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.2/bw-bit-linux-2026.11.2.zip"
+url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/862253436"
 
 [tools.bitwarden."platforms.macos-arm64"]
-checksum = "sha256:4e595f9da80ef8b30abca808d0c78a1560d9589466d1bccd2b3e70f321fb12bf"
-url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.10.1/bw-macos-arm64-2026.10.1.zip"
-url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/688476006"
+checksum = "sha256:845b659c61251c2b6ac88c2f9ddfe72f7d17f28a27cd4c424f0893a6aea9cbc9"
+checksum_source = "mise-versions"
+url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.2/bw-bit-macos-arm64-2026.11.2.zip"
+url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/862259346"
 
 [tools.bitwarden."platforms.macos-x64"]
-checksum = "sha256:0f96f40975972dc0ec568e689d21cdb3cb8caa30ec9bb066a55bf254512fb3c7"
-url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.10.1/bw-macos-2026.10.1.zip"
-url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/688475897"
+checksum = "sha256:29f34b13344475c6e8eab8692eab014578699c8b3ba5e1656d226a2ecdc7543a"
+checksum_source = "mise-versions"
+url = "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.2/bw-bit-macos-2026.11.2.zip"
+url_api = "https://api.github.com/repos/bitwarden/clients/releases/assets/862256150"
 
 [[tools.bun]]
 version = "1.4.5"
@@ -321,16 +324,6 @@ checksum = "sha256:c9dc970e24988d893236444f789a3775cbcaa139108d5b87825627521e16f
 url = "https://github.com/smart-mcp-proxy/mcpproxy-go/releases/download/v0.77.0/mcpproxy-0.77.0-linux-amd64.tar.gz"
 url_api = "https://api.github.com/repos/smart-mcp-proxy/mcpproxy-go/releases/assets/847128933"
 
-[tools."github:smart-mcp-proxy/mcpproxy-go"."platforms.macos-arm64"]
-checksum = "sha256:f6c27a3cdf0d544f5a32a98af707edc7b942c2b531e0abb38cad98fde5982cd3"
-url = "https://github.com/smart-mcp-proxy/mcpproxy-go/releases/download/v0.77.0/mcpproxy-0.77.0-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/smart-mcp-proxy/mcpproxy-go/releases/assets/847128940"
-
-[tools."github:smart-mcp-proxy/mcpproxy-go"."platforms.macos-x64"]
-checksum = "sha256:330c62a7efea8e023ffc6ce01a5fca7d23f8657d810e52c9308ec77ed8a98e29"
-url = "https://github.com/smart-mcp-proxy/mcpproxy-go/releases/download/v0.77.0/mcpproxy-0.77.0-darwin-amd64.tar.gz"
-url_api = "https://api.github.com/repos/smart-mcp-proxy/mcpproxy-go/releases/assets/847128914"
-
 [[tools."github:tmux/tmux-builds"]]
 version = "3.8"
 backend = "github:tmux/tmux-builds"
@@ -438,6 +431,9 @@ specifiers = ["0.1.0"]
 version = "2.5.1"
 backend = "github:anomalyco/opencode"
 specifiers = ["2"]
+
+[tools.opencode.options]
+version_prefix = "v"
 
 [tools.opencode."platforms.linux-x64"]
 checksum = "sha256:44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def"
@@ -574,16 +570,19 @@ specifiers = ["7.6.0"]
 checksum = "sha256:52a3ccd6dc782c8a96dc16ee6984ff687f652f4f5467d5486dd4a2897a4f566b"
 url = "https://github.com/jdx/usage/releases/download/v7.6.0/usage-x86_64-unknown-linux-gnu.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/usage/.github/workflows/publish-cli.yml"
+repository_ids = { repository = "677629099" }
 
 [tools.usage."platforms.macos-arm64"]
 checksum = "sha256:d6175430b426aa5c238dc330b97d3fcab6e5ea666d45387482b1fd8d297bb958"
 url = "https://github.com/jdx/usage/releases/download/v7.6.0/usage-universal-apple-darwin.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/usage/.github/workflows/publish-cli.yml"
+repository_ids = { repository = "677629099" }
 
 [tools.usage."platforms.macos-x64"]
 checksum = "sha256:d6175430b426aa5c238dc330b97d3fcab6e5ea666d45387482b1fd8d297bb958"
 url = "https://github.com/jdx/usage/releases/download/v7.6.0/usage-universal-apple-darwin.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/usage/.github/workflows/publish-cli.yml"
+repository_ids = { repository = "677629099" }
 
 [[tools.uv]]
 version = "0.13.14"
