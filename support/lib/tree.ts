@@ -26,7 +26,12 @@ export interface Index {
 }
 
 /** Directories that never carry repository content worth checking. */
-export const SKIP_DIRECTORIES = new Set([".git", "node_modules", "dist"]);
+export const SKIP_DIRECTORIES = new Set([
+  ".git",
+  ".slim",
+  "node_modules",
+  "dist",
+]);
 
 export const buildIndex = (tree: Tree): Index => {
   const files = new Set(tree.files);
@@ -72,9 +77,9 @@ export const listFiles = (
         );
         for (const name of names) {
           const child = relative === "" ? name : `${relative}/${name}`;
-          // lstat, not stat: a symlinked directory (`.claude/rules` →
-          // `.agents/rules`) would otherwise be walked twice, once under each
-          // path, and its contents reported against the mirror path.
+          // lstat, not stat: a symlinked directory would otherwise be walked
+          // twice, once under each path, and its contents reported against the
+          // mirror path.
           const info = yield* fs.lstat(path.join(repoRoot, child)).pipe(
             Effect.mapError(
               (cause) => new Error(`failed to stat ${child}: ${String(cause)}`),

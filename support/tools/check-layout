@@ -291,7 +291,6 @@ const PLANES = [
   "tests",
   "\\.agents",
   "\\.github",
-  "\\.claude",
 ];
 
 const ROOT_FILES = [
