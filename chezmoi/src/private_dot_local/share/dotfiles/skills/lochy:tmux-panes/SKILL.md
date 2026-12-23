@@ -144,8 +144,8 @@ done
 Look for lines like `Local: http://localhost:5173/`. The actual port may
 differ from what was requested.
 
-On a Coder dev box, translate it with `df-coder-url` before a human opens it,
-see the `lochy:coder-local-urls` rule.
+Translate it with `df-public-url` before a human opens it on another machine,
+see the `lochy:local-urls` rule.
 
 ## Sending keys to panes
 

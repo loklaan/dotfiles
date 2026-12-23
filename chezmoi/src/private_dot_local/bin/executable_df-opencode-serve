@@ -8,9 +8,12 @@ IFS=$'\n\t'
 #/
 #/ Description:
 #/   Stable `run` command of the df-opencode-serve Pitchfork daemon. Reads the
-#/   bind address and port from ~/.config/dotfiles/opencode-serve.env (rendered
-#/   by chezmoi), so changing them never changes the command Pitchfork stored;
-#/   Pitchfork watches the env file and restarts this wrapper instead.
+#/   bind address, port, and public URL from
+#/   ~/.config/dotfiles/opencode-serve.env (rendered by chezmoi), so changing
+#/   them never changes the command Pitchfork stored; Pitchfork watches the env
+#/   file and restarts this wrapper instead. Exports OPENCODE_SERVE_PORT and
+#/   OPENCODE_PUBLIC_URL (when set) so opencode serve and its session shells
+#/   inherit them (df-public-url discovers the public host from these).
 #/
 #/   Runs the mise-managed OpenCode binary, so there is no config-directory or
 #/   database override: OpenCode uses ~/.config/opencode and the default
@@ -72,8 +75,14 @@ main() {
   # URL containing `&`, `;`, or `$(...)` must not become shell syntax.
   OPENCODE_SERVE_HOSTNAME=$(sed -n 's/^OPENCODE_SERVE_HOSTNAME=//p' "$ENV_FILE" | head -1)
   OPENCODE_SERVE_PORT=$(sed -n 's/^OPENCODE_SERVE_PORT=//p' "$ENV_FILE" | head -1)
+  OPENCODE_PUBLIC_URL=$(sed -n 's/^OPENCODE_PUBLIC_URL=//p' "$ENV_FILE" | head -1)
   : "${OPENCODE_SERVE_HOSTNAME:?not set in ${ENV_FILE}}"
   : "${OPENCODE_SERVE_PORT:?not set in ${ENV_FILE}}"
+
+  export OPENCODE_SERVE_PORT
+  if [ -n "$OPENCODE_PUBLIC_URL" ]; then
+    export OPENCODE_PUBLIC_URL
+  fi
 
   reap_orphans "$OPENCODE_SERVE_PORT"
   exec opencode serve --service --hostname "$OPENCODE_SERVE_HOSTNAME" --port "$OPENCODE_SERVE_PORT"

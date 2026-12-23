@@ -313,7 +313,7 @@ The verified named-grant pattern is `df-opencode-cost`: it grants `HOME`, `PATH`
 and `SSH_AUTH_SOCK`, reads them with `Deno.env.get`, and passes them to
 `ChildProcess.make` with `extendEnv: false`, never raw `Deno.Command`. The
 exception holds only while no other path reads or enumerates the environment.
-`df-coder-url` and `df-json-escape` also take named grants, and no managed Deno
+`df-public-url` and `df-json-escape` also take named grants, and no managed Deno
 CLI calls `Deno.env.toObject()`.
 
 Check a tool before you narrow:

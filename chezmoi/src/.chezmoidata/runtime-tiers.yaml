@@ -45,9 +45,6 @@ runtimeTiers:
     - path: chezmoi/src/private_dot_local/bin/executable_df-agent-state
       tier: runtime
       lang: deno
-    - path: chezmoi/src/private_dot_local/bin/executable_df-coder-url
-      tier: runtime
-      lang: deno
     - path: chezmoi/src/private_dot_local/bin/executable_df-dictation-archive
       tier: runtime
       lang: deno
@@ -78,6 +75,9 @@ runtimeTiers:
     - path: chezmoi/src/private_dot_local/bin/executable_df-opencode-pair
       tier: runtime
       lang: bash
+    - path: chezmoi/src/private_dot_local/bin/executable_df-public-url
+      tier: runtime
+      lang: deno
     - path: chezmoi/src/private_dot_local/bin/executable_df-setup.tmpl
       tier: runtime
       lang: deno

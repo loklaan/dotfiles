@@ -109,3 +109,9 @@
 .claude.json
 Library/Application Support/Otter/claude-code-user
 .local/lib/tmux-resurrect-code-agents/sync-credentials.sh
+{{- /* df-coder-url was renamed to df-public-url, and its exact rule from
+       lochy:coder-local-urls to lochy:local-urls. Deleting the source stops
+       chezmoi managing the file but leaves the deployed copy on disk. Keep
+       for one release cycle after every machine has applied, then delete. */}}
+.local/bin/df-coder-url
+.agents/rules/coder-local-urls.md

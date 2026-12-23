@@ -1,0 +1,860 @@
+#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --allow-env=CODER_WORKSPACE_NAME,OPENCODE_PUBLIC_URL,OPENCODE_SERVE_PORT,DF_PUBLIC_HOST,NO_COLOR,FORCE_COLOR,TERM --allow-read=/run/coder/agent.conf --allow-run=hostname
+
+// df-public-url (Deno + Effect v4). Rewrites a loopback URL into one a
+// human can open from their own machine: the host becomes a reachable public
+// host, and the rest of the URL shape is preserved where the source allows.
+//
+//   df-public-url http://localhost:5173/app?x=1
+//   -> http://for-tasks-1.coder:5173/app?x=1
+//
+// Exists so the agent rule `lochy:local-urls` can stay short: the
+// deterministic mechanics (which hosts count as loopback, how the public host
+// is resolved) live here, and the rule keeps only the judgement about WHEN to
+// translate a URL.
+//
+// SAFE TO CALL ANYWHERE — that is the point. With no resolvable public host,
+// or on a host that is not loopback, the input is echoed back unchanged with
+// exit 0. So the caller never has to branch on where it is; it pipes every URL
+// through and uses whatever comes out. Rewriting is also idempotent: an
+// already translated URL passes straight through.
+//
+// PUBLIC HOST RESOLUTION (first match wins):
+//   1. CODER_WORKSPACE_NAME -> <name>.coder (Coder boxes; the workspace name is
+//      the canonical identifier Coder Connect resolves, not $(hostname)).
+//   2. /run/coder/agent.conf CODER_WORKSPACE_NAME -> same, for contexts where
+//      the env var was never exported. Same invariant as
+//      chezmoi/src/private_dot_config/pitchfork/config.toml.tmpl — do not
+//      "simplify" it.
+//   3. OPENCODE_PUBLIC_URL -> that URL's hostname, with its scheme overriding
+//      the input scheme. Retained for Gate O below.
+//   4. DF_PUBLIC_HOST -> that host, preserving the input scheme.
+//   5. `hostname -f` (FQDN) when it looks public: dotted, hostname charset,
+//      not loopback, not localhost, not *.local / *.localhost.
+//   6. Otherwise no public host: pass through.
+//
+// Gate O (OpenCode internal port): when the target came from
+// OPENCODE_PUBLIC_URL and OPENCODE_SERVE_PORT names the input URL's explicit
+// port, that port is the internal OpenCode server. Emit the public URL's
+// scheme, host and port (if any) with the input's path/query/fragment and
+// userinfo preserved. The input's port is not the port a human should reach.
+//
+// WHY THE NARROW --allow-env: argument parsing is the
+// effect/cli Command/Argument surface, whose runtime needs
+// @effect/platform-node's NodeServices. NodeRuntime and NodeServices are imported
+// as SUBMODULE paths, never as the bare package: the package index re-exports
+// cluster/ShardingConfig, which calls ConfigProvider.fromEnv at
+// module-evaluation time and so ENUMERATES process.env. Deno cannot scope an
+// enumeration, so any code path that loads it demands a blanket --allow-env. The
+// submodules never reach that module, so the named env grants above are enough.
+// The import stays dynamic and inside import.meta.main, and env/FS/FQDN reads
+// stay injected as parameters, so the in-file tests remain hermetic and run
+// with zero permission flags.
+
+import { Console, Effect, Option } from "npm:effect@4.1.7";
+import { Argument, Command } from "npm:effect@4.1.7/cli";
+
+const DESCRIPTION =
+  `Rewrites loopback URLs so a human can open them from their own machine:
+  the host becomes a reachable public host, with protocol, port, path, query,
+  fragment and userinfo preserved where the source allows.
+
+  Safe to call anywhere. With no resolvable public host, or for a host that is
+  not loopback, the URL is echoed back unchanged.
+
+  The public host comes from the first of: CODER_WORKSPACE_NAME (-> <name>.coder),
+  /run/coder/agent.conf, OPENCODE_PUBLIC_URL, DF_PUBLIC_HOST, or this machine's
+  public FQDN (hostname -f) on a bare Linux host. On a Coder box, Coder Connect
+  must be running on the reader's machine for <workspace>.coder to resolve; the
+  tunnel dials 127.0.0.1 on the box, so a loopback-bound server is already
+  reachable — never rebind one to 0.0.0.0 to "expose" it.
+
+  A *.localhost vhost (app.localhost) passes through untouched: nothing
+  resolves beneath <workspace>.coder, so the label cannot be preserved and
+  rewriting would send the reader to the wrong vhost.`;
+
+// One cause per error.
+class NoUrls {
+  readonly _tag = "NoUrls";
+}
+class InvalidUrl {
+  readonly _tag = "InvalidUrl";
+  constructor(readonly raw: string) {}
+}
+
+// Injected readers. Passing these in (rather than calling Deno.* inline) keeps
+// every test hermetic and runnable with zero permission flags.
+type EnvReader = (key: string) => string | undefined;
+type FileReader = (path: string) => string;
+type FqdnReader = () => string | undefined;
+
+const AGENT_CONF = "/run/coder/agent.conf";
+
+export const denoEnv: EnvReader = (key) => Deno.env.get(key);
+export const denoReadFile: FileReader = (path) => Deno.readTextFileSync(path);
+export const denoFqdn: FqdnReader = () => {
+  try {
+    const result = new Deno.Command("hostname", { args: ["-f"] }).outputSync();
+    if (!result.success) return undefined;
+    return new TextDecoder().decode(result.stdout);
+  } catch {
+    // Missing binary, permission denied, or any other spawn failure.
+    return undefined;
+  }
+};
+
+// Hosts that mean "this machine". A remote reader cannot use any of them.
+// Covers all of 127.0.0.0/8, not just 127.0.0.1, and both IPv6 loopback and
+// wildcard forms (URL.hostname keeps the brackets for IPv6 literals).
+//
+// DELIBERATELY EXCLUDES *.localhost (e.g. app.localhost — the vhost pattern
+// some dev servers use for per-app subdomains). Coder Connect resolves exactly
+// <workspace>.coder with no wildcard beneath it, so the "app." label cannot
+// survive the rewrite; translating would yield a URL that connects but sends
+// the wrong Host header, landing the reader on the wrong vhost or a 404. An
+// obviously-unresolvable URL beats a confidently-wrong one, so these pass
+// through untouched.
+const isLoopbackHost = (host: string): boolean => {
+  const h = host.toLowerCase();
+  if (h === "localhost") return true;
+  if (h === "0.0.0.0" || h === "[::]" || h === "[::1]") return true;
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+};
+
+// A candidate host for the FQDN source only. Rejects single labels, loopback
+// forms, host-local names and anything outside a plain hostname charset.
+export const isUsablePublicHost = (host: string): boolean => {
+  if (host === "" || !host.includes(".")) return false;
+  if (isLoopbackHost(host) || host.toLowerCase() === "localhost") return false;
+  if (!/^[A-Za-z0-9.-]+$/.test(host)) return false;
+  const lower = host.toLowerCase();
+  return !lower.endsWith(".local") && !lower.endsWith(".localhost");
+};
+
+// The authority portion of a URL, parsed textually so we hand back exactly the
+// shape we were given. Parsing by hand (rather than one regex) keeps userinfo
+// intact: a naive host pattern either eats "user@" or, with a password, stops
+// at the ":" and splices the host into the middle of the credentials.
+interface Authority {
+  readonly start: number;
+  readonly end: number;
+  readonly userinfo: string;
+  readonly host: string;
+  readonly port: string;
+}
+
+const parseAuthority = (url: string): Authority => {
+  const start = url.indexOf("://") + 3;
+  const offset = url.slice(start).search(/[/?#]/);
+  const end = offset === -1 ? url.length : start + offset;
+  const authority = url.slice(start, end);
+  const at = authority.lastIndexOf("@");
+  const userinfo = at === -1 ? "" : authority.slice(0, at + 1);
+  const hostPort = authority.slice(at + 1);
+  // An IPv6 literal is bracketed, so a colon only delimits the port after "]".
+  const colon = hostPort.indexOf(
+    ":",
+    hostPort.startsWith("[") ? hostPort.indexOf("]") : 0,
+  );
+  return {
+    start,
+    end,
+    userinfo,
+    host: colon === -1 ? hostPort : hostPort.slice(0, colon),
+    port: colon === -1 ? "" : hostPort.slice(colon + 1),
+  };
+};
+
+// Swap the host inside the authority, preserving userinfo and port.
+//
+// Textual rather than assigning url.hostname and re-serialising, because
+// re-serialising appends a "/" to bare-authority inputs
+// (http://localhost:3000 -> http://localhost:3000/), and we hand back exactly
+// the shape we were given.
+const spliceHost = (url: string, host: string): string => {
+  const authority = parseAuthority(url);
+  const portPart = authority.port === "" ? "" : `:${authority.port}`;
+  return `${
+    url.slice(0, authority.start)
+  }${authority.userinfo}${host}${portPart}${url.slice(authority.end)}`;
+};
+
+// Replace the scheme textually, preserving every other byte.
+const replaceScheme = (url: string, scheme: string): string =>
+  url.replace(/^[A-Za-z][A-Za-z0-9+.-]*/, scheme);
+
+// `new URL("localhost:5173")` parses "localhost:" as the SCHEME and silently
+// yields nonsense, so a schemeless input is given an http:// prefix before
+// parsing rather than being rejected or mangled.
+const withScheme = (raw: string): string =>
+  raw.includes("://") ? raw : `http://${raw}`;
+
+// CODER_WORKSPACE_NAME first; /run/coder/agent.conf when it was never exported.
+// None here just means the Coder source did not match.
+export const resolveWorkspace = (
+  env: EnvReader,
+  readFile: FileReader,
+): Option.Option<string> => {
+  const fromEnv = env("CODER_WORKSPACE_NAME");
+  if (fromEnv !== undefined && fromEnv !== "") return Option.some(fromEnv);
+  try {
+    const match = readFile(AGENT_CONF).match(
+      /^CODER_WORKSPACE_NAME="?([^"\r\n]+)"?/m,
+    );
+    return match === null ? Option.none() : Option.some(match[1]);
+  } catch {
+    // Absent, unreadable, or not a Coder box at all.
+    return Option.none();
+  }
+};
+
+// A resolved public target. `scheme` and `opencodeBase` are present only for
+// the OPENCODE_PUBLIC_URL source: scheme overrides the input scheme, and the
+// parsed public URL is retained for Gate O.
+export interface Target {
+  readonly host: string;
+  readonly scheme?: string;
+  readonly opencodeBase?: URL;
+}
+
+const parsePublicUrl = (raw: string): URL | undefined => {
+  try {
+    const parsed = new URL(raw);
+    return parsed.hostname === "" ? undefined : parsed;
+  } catch {
+    return undefined;
+  }
+};
+
+// First match wins: Coder env, agent.conf, OPENCODE_PUBLIC_URL, DF_PUBLIC_HOST,
+// then the machine's FQDN if it looks public. None means "no resolvable public
+// host", which is the pass-through case, not an error.
+export const resolveTarget = (
+  env: EnvReader,
+  readFile: FileReader,
+  readFqdn: FqdnReader,
+): Option.Option<Target> => {
+  const workspace = resolveWorkspace(env, readFile);
+  if (Option.isSome(workspace)) {
+    return Option.some({ host: `${workspace.value}.coder` });
+  }
+
+  const publicUrlRaw = env("OPENCODE_PUBLIC_URL");
+  if (publicUrlRaw !== undefined && publicUrlRaw !== "") {
+    const parsed = parsePublicUrl(publicUrlRaw);
+    if (parsed !== undefined) {
+      return Option.some({
+        host: parsed.hostname,
+        scheme: parsed.protocol.replace(/:$/, ""),
+        opencodeBase: parsed,
+      });
+    }
+    // Unparseable falls through to the next source rather than failing.
+  }
+
+  const publicHost = (env("DF_PUBLIC_HOST") ?? "").trim();
+  if (publicHost !== "") return Option.some({ host: publicHost });
+
+  let fqdn: string | undefined;
+  try {
+    fqdn = readFqdn();
+  } catch {
+    fqdn = undefined;
+  }
+  if (fqdn !== undefined) {
+    const host = fqdn.trim();
+    if (isUsablePublicHost(host)) return Option.some({ host });
+  }
+
+  return Option.none();
+};
+
+// The core transform, isolated so tests exercise it directly. Only the target
+// source determines whether the scheme changes or Gate O applies; the shape of
+// the input is otherwise preserved.
+export const translate = (
+  raw: string,
+  target: Option.Option<Target>,
+  servePort?: string,
+): Effect.Effect<string, InvalidUrl> =>
+  Effect.gen(function* () {
+    const normalised = withScheme(raw);
+    const url = yield* Effect.try({
+      try: () => new URL(normalised),
+      catch: () => new InvalidUrl(raw),
+    });
+    // Nothing to do: echo the input back byte for byte, scheme prefix included
+    // only when we actually rewrite (below).
+    if (Option.isNone(target) || !isLoopbackHost(url.hostname)) {
+      return raw;
+    }
+    const resolved = target.value;
+    const authority = parseAuthority(normalised);
+
+    // Gate O: only for the OPENCODE_PUBLIC_URL source, and only when the input
+    // explicitly names the internal OpenCode serve port.
+    if (
+      resolved.opencodeBase !== undefined &&
+      servePort !== undefined &&
+      servePort !== "" &&
+      authority.port === servePort
+    ) {
+      const base = resolved.opencodeBase;
+      const portPart = base.port === "" ? "" : `:${base.port}`;
+      const tail = normalised.slice(authority.end);
+      return `${base.protocol}//${authority.userinfo}${base.hostname}${portPart}${tail}`;
+    }
+
+    // A schemeless input keeps the http:// that withScheme added, so what we
+    // print is always clickable.
+    const rewritten = spliceHost(normalised, resolved.host);
+    return resolved.scheme === undefined
+      ? rewritten
+      : replaceScheme(rewritten, resolved.scheme);
+  });
+
+// Translate every URL in order, printing each as it is resolved. An unparseable
+// URL stops the run, so anything already printed stays printed.
+const emit = (
+  urls: ReadonlyArray<string>,
+  env: EnvReader,
+  readFile: FileReader,
+  readFqdn: FqdnReader,
+): Effect.Effect<void, NoUrls | InvalidUrl> =>
+  Effect.gen(function* () {
+    if (urls.length === 0) return yield* Effect.fail(new NoUrls());
+    const target = resolveTarget(env, readFile, readFqdn);
+    const servePort = env("OPENCODE_SERVE_PORT");
+    for (const raw of urls) {
+      yield* Console.log(yield* translate(raw, target, servePort));
+    }
+  });
+
+// One specific stderr line, then exit 1.
+const abort = (message: string): Effect.Effect<void> =>
+  Console.error(`df-public-url: ${message}`).pipe(
+    Effect.andThen(Effect.sync(() => {
+      Deno.exit(1);
+    })),
+  );
+
+const urlsArg = Argument.String("url").pipe(
+  Argument.withDescription("loopback URL to rewrite"),
+  // No minimum, so an empty invocation reaches the handler and gets this tool's
+  // own "no URL given" line rather than a generic parse error.
+  Argument.variadic(),
+);
+
+const command = Command.make(
+  "df-public-url",
+  { urls: urlsArg },
+  ({ urls }) =>
+    emit(urls, denoEnv, denoReadFile, denoFqdn).pipe(
+      Effect.catchTags({
+        NoUrls: () =>
+          abort("no URL given — pass one or more URLs as arguments"),
+        InvalidUrl: (e) => abort(`not a parseable URL: ${e.raw}`),
+      }),
+    ),
+).pipe(
+  Command.withDescription(DESCRIPTION),
+  Command.withExamples([
+    { command: "df-public-url http://localhost:5173/" },
+    { command: "df-public-url ws://127.0.0.1:4096 http://0.0.0.0:3000/health" },
+  ]),
+);
+
+if (import.meta.main) {
+  // Last-resort backstop: catch anything that escapes the Effect runtime
+  // (raw node-stream callbacks, forked-fiber defects, unhandled rejections).
+  // NodeRuntime.runMain does NOT install these (only SIGINT/SIGTERM) — verified
+  // against effect-smol source. Inside import.meta.main so `deno test` stays hermetic.
+  globalThis.addEventListener("unhandledrejection", (event) => {
+    event.preventDefault();
+    console.error(`error uncaught rejection: ${event.reason}`);
+    Deno.exit(1);
+  });
+  globalThis.addEventListener("error", (event) => {
+    event.preventDefault();
+    console.error(`error uncaught: ${event.message}`);
+    Deno.exit(1);
+  });
+
+  // Submodule paths, not the bare package index, preserve the named env grant.
+  const NodeRuntime = await import(
+    "npm:@effect/platform-node@4.1.7/NodeRuntime"
+  );
+  const NodeServices = await import(
+    "npm:@effect/platform-node@4.1.7/NodeServices"
+  );
+  Command.run(command, { version: "0.0.0" }).pipe(
+    Effect.provide(NodeServices.layer),
+    NodeRuntime.runMain,
+  );
+}
+
+// ===========================================================================
+// Testing. Env, file and FQDN readers are injected, so these run fully offline
+// with zero permission flags.
+//
+//   deno test executable_df-public-url
+// ===========================================================================
+
+const wsTarget = Option.some<Target>({ host: "for-tasks-1.coder" });
+const noTarget = Option.none<Target>();
+
+const run = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+  Effect.runPromise(effect as Effect.Effect<A, E, never>);
+
+const eq = (actual: string, expected: string) => {
+  if (actual !== expected) {
+    throw new Error(`expected ${expected}, got ${actual}`);
+  }
+};
+
+const noFile: FileReader = () => {
+  throw new Deno.errors.NotFound(AGENT_CONF);
+};
+
+const envOf = (
+  entries: Record<string, string | undefined>,
+): EnvReader =>
+(key) => entries[key];
+
+const noFqdn: FqdnReader = () => undefined;
+
+const expectHost = (
+  target: Option.Option<Target>,
+  expected: string,
+): Target => {
+  if (!Option.isSome(target)) {
+    throw new Error(`expected a target, got none (wanted ${expected})`);
+  }
+  if (target.value.host !== expected) {
+    throw new Error(
+      `expected host ${expected}, got ${target.value.host}`,
+    );
+  }
+  return target.value;
+};
+
+Deno.test("swaps localhost for the workspace host, keeping port and path", async () => {
+  eq(
+    await run(translate("http://localhost:5173/app?x=1#frag", wsTarget)),
+    "http://for-tasks-1.coder:5173/app?x=1#frag",
+  );
+});
+
+Deno.test("bare authority keeps its shape (no trailing slash added)", async () => {
+  eq(
+    await run(translate("http://localhost:3000", wsTarget)),
+    "http://for-tasks-1.coder:3000",
+  );
+});
+
+Deno.test("rewrites every loopback spelling", async () => {
+  eq(
+    await run(translate("http://127.0.0.1:8080/health", wsTarget)),
+    "http://for-tasks-1.coder:8080/health",
+  );
+  eq(
+    await run(translate("http://0.0.0.0:3000", wsTarget)),
+    "http://for-tasks-1.coder:3000",
+  );
+  eq(
+    await run(translate("http://127.1.2.3:9000", wsTarget)),
+    "http://for-tasks-1.coder:9000",
+  );
+  eq(
+    await run(translate("http://[::1]:8080/x", wsTarget)),
+    "http://for-tasks-1.coder:8080/x",
+  );
+});
+
+Deno.test("preserves non-http protocols", async () => {
+  eq(
+    await run(translate("ws://localhost:4096", wsTarget)),
+    "ws://for-tasks-1.coder:4096",
+  );
+  eq(
+    await run(translate("https://localhost:8443/", wsTarget)),
+    "https://for-tasks-1.coder:8443/",
+  );
+});
+
+Deno.test("a schemeless host:port gains http:// so the result is clickable", async () => {
+  eq(
+    await run(translate("localhost:5173", wsTarget)),
+    "http://for-tasks-1.coder:5173",
+  );
+});
+
+Deno.test("userinfo survives the host swap", async () => {
+  eq(
+    await run(translate("http://user@localhost:3000/x", wsTarget)),
+    "http://user@for-tasks-1.coder:3000/x",
+  );
+});
+
+Deno.test("a password in the userinfo does not derail the splice", async () => {
+  // Regression: a naive host pattern stops at the ":" in "user:pass" and
+  // splices the host into the middle of the credentials, producing
+  // http://for-tasks-1.coder:pass@localhost:3000/x — nonsense that still
+  // points at localhost.
+  eq(
+    await run(translate("http://user:pass@localhost:3000/x", wsTarget)),
+    "http://user:pass@for-tasks-1.coder:3000/x",
+  );
+});
+
+Deno.test("an IPv6 loopback with userinfo keeps both", async () => {
+  eq(
+    await run(translate("http://user@[::1]:8080/x", wsTarget)),
+    "http://user@for-tasks-1.coder:8080/x",
+  );
+});
+
+Deno.test("a *.localhost vhost is left alone, not silently flattened", async () => {
+  // Regression: rewriting drops the "app." label, yielding a URL that connects
+  // but sends the wrong Host header. No wildcard exists beneath <ws>.coder, so
+  // this cannot be represented — pass it through instead.
+  eq(
+    await run(translate("http://app.localhost:3000/", wsTarget)),
+    "http://app.localhost:3000/",
+  );
+});
+
+Deno.test("a portless loopback host stays portless", async () => {
+  eq(
+    await run(translate("http://localhost/health", wsTarget)),
+    "http://for-tasks-1.coder/health",
+  );
+});
+
+Deno.test("an uppercase host is still detected as loopback", async () => {
+  eq(
+    await run(translate("http://LOCALHOST:5173/", wsTarget)),
+    "http://for-tasks-1.coder:5173/",
+  );
+});
+
+Deno.test("with no target the URL is echoed back unchanged", async () => {
+  eq(
+    await run(translate("http://localhost:5173/", noTarget)),
+    "http://localhost:5173/",
+  );
+});
+
+Deno.test("a non-loopback host is left alone", async () => {
+  eq(
+    await run(translate("https://www.canva.com/x", wsTarget)),
+    "https://www.canva.com/x",
+  );
+});
+
+Deno.test("translation is idempotent", async () => {
+  const once = await run(translate("http://localhost:5173/", wsTarget));
+  eq(await run(translate(once, wsTarget)), once);
+});
+
+Deno.test("an unparseable URL fails with InvalidUrl", async () => {
+  const exit = await Effect.runPromiseExit(translate("http://[oops", wsTarget));
+  if (exit._tag !== "Failure") throw new Error("expected InvalidUrl");
+});
+
+Deno.test("workspace comes from the environment first", () => {
+  const got = resolveWorkspace(() => "for-tasks-2", noFile);
+  if (!Option.isSome(got) || got.value !== "for-tasks-2") {
+    throw new Error(`unexpected: ${JSON.stringify(got)}`);
+  }
+});
+
+Deno.test("workspace falls back to agent.conf when env is unset", () => {
+  const conf =
+    'CODER_AGENT_TOKEN="secret"\nCODER_WORKSPACE_NAME="for-tasks-3"\n';
+  const got = resolveWorkspace(() => undefined, () => conf);
+  if (!Option.isSome(got) || got.value !== "for-tasks-3") {
+    throw new Error(`unexpected: ${JSON.stringify(got)}`);
+  }
+});
+
+Deno.test("an empty env value does not shadow agent.conf", () => {
+  const got = resolveWorkspace(
+    () => "",
+    () => 'CODER_WORKSPACE_NAME="for-tasks-3"',
+  );
+  if (!Option.isSome(got) || got.value !== "for-tasks-3") {
+    throw new Error(`unexpected: ${JSON.stringify(got)}`);
+  }
+});
+
+Deno.test("a CRLF agent.conf does not leak a carriage return into the host", () => {
+  const got = resolveWorkspace(
+    () => undefined,
+    () => "CODER_WORKSPACE_NAME=for-tasks-3\r\n",
+  );
+  if (!Option.isSome(got) || got.value !== "for-tasks-3") {
+    throw new Error(`unexpected: ${JSON.stringify(got)}`);
+  }
+});
+
+Deno.test("no env and no agent.conf means not on a Coder box", () => {
+  if (Option.isSome(resolveWorkspace(() => undefined, noFile))) {
+    throw new Error("expected none");
+  }
+});
+
+Deno.test("OPENCODE_PUBLIC_URL supplies the host and overrides the input scheme", async () => {
+  const target = resolveTarget(
+    envOf({ OPENCODE_PUBLIC_URL: "https://box.exe.xyz:4098" }),
+    noFile,
+    noFqdn,
+  );
+  const resolved = expectHost(target, "box.exe.xyz");
+  eq(resolved.scheme ?? "", "https");
+  const rewritten = await run(
+    translate("http://localhost:5173/x", target),
+  );
+  eq(rewritten, "https://box.exe.xyz:5173/x");
+  eq(
+    await run(translate("http://localhost:5173/", target)),
+    "https://box.exe.xyz:5173/",
+  );
+});
+
+Deno.test("Gate O: matching OPENCODE_SERVE_PORT swaps to the public URL host and port", async () => {
+  const target = resolveTarget(
+    envOf({
+      OPENCODE_PUBLIC_URL: "https://box.exe.xyz:4098",
+      OPENCODE_SERVE_PORT: "4097",
+    }),
+    noFile,
+    noFqdn,
+  );
+  eq(
+    await run(translate("http://localhost:4097/app?x=1", target, "4097")),
+    "https://box.exe.xyz:4098/app?x=1",
+  );
+  eq(
+    await run(translate("http://localhost:4097", target, "4097")),
+    "https://box.exe.xyz:4098",
+  );
+  eq(
+    await run(translate("http://user@localhost:4097/x", target, "4097")),
+    "https://user@box.exe.xyz:4098/x",
+  );
+});
+
+Deno.test("Gate O: a portless public URL omits the port", async () => {
+  const target = resolveTarget(
+    envOf({ OPENCODE_PUBLIC_URL: "https://box.exe.xyz" }),
+    noFile,
+    noFqdn,
+  );
+  eq(
+    await run(translate("http://localhost:4097/app", target, "4097")),
+    "https://box.exe.xyz/app",
+  );
+});
+
+Deno.test("Gate O does not fire for a different input port", async () => {
+  const target = resolveTarget(
+    envOf({
+      OPENCODE_PUBLIC_URL: "https://box.exe.xyz:4098",
+      OPENCODE_SERVE_PORT: "4097",
+    }),
+    noFile,
+    noFqdn,
+  );
+  eq(
+    await run(translate("http://localhost:5173/x", target, "4097")),
+    "https://box.exe.xyz:5173/x",
+  );
+});
+
+Deno.test("source 3 without OPENCODE_SERVE_PORT keeps the input port", async () => {
+  const target = resolveTarget(
+    envOf({ OPENCODE_PUBLIC_URL: "https://box.exe.xyz:4098" }),
+    noFile,
+    noFqdn,
+  );
+  eq(
+    await run(translate("http://localhost:5173/", target)),
+    "https://box.exe.xyz:5173/",
+  );
+});
+
+Deno.test("Gate O only applies when the target came from OPENCODE_PUBLIC_URL", async () => {
+  const target = resolveTarget(
+    envOf({ DF_PUBLIC_HOST: "df.example.test" }),
+    noFile,
+    noFqdn,
+  );
+  eq(
+    await run(translate("http://localhost:4097/app", target, "4097")),
+    "http://df.example.test:4097/app",
+  );
+});
+
+Deno.test("DF_PUBLIC_HOST supplies the host and preserves the input scheme", async () => {
+  const target = resolveTarget(
+    envOf({ DF_PUBLIC_HOST: "box.example.test" }),
+    noFile,
+    noFqdn,
+  );
+  expectHost(target, "box.example.test");
+  eq(
+    await run(translate("http://localhost:5173/", target)),
+    "http://box.example.test:5173/",
+  );
+});
+
+Deno.test("DF_PUBLIC_HOST is trimmed", () => {
+  const target = resolveTarget(
+    envOf({ DF_PUBLIC_HOST: "  box.example.test  " }),
+    noFile,
+    noFqdn,
+  );
+  expectHost(target, "box.example.test");
+});
+
+Deno.test("empty or whitespace DF_PUBLIC_HOST falls through to the FQDN reader", () => {
+  for (const value of ["", "   "]) {
+    const target = resolveTarget(
+      envOf({ DF_PUBLIC_HOST: value }),
+      noFile,
+      () => "fqdn.example.test",
+    );
+    expectHost(target, "fqdn.example.test");
+  }
+});
+
+Deno.test("FQDN reader supplies a usable public host, trimmed", async () => {
+  const target = resolveTarget(
+    envOf({}),
+    noFile,
+    () => "fqdn.example.test\n",
+  );
+  expectHost(target, "fqdn.example.test");
+  eq(
+    await run(translate("http://localhost:5173/", target)),
+    "http://fqdn.example.test:5173/",
+  );
+});
+
+Deno.test("FQDN results that are not usable public hosts are rejected", () => {
+  for (
+    const fqdn of [
+      "box",
+      "box.local",
+      "box.localhost",
+      "127.0.0.1",
+      "localhost",
+      "box example.test",
+      "box/example.test",
+      "box_example.test",
+      "",
+      "   ",
+    ]
+  ) {
+    const target = resolveTarget(envOf({}), noFile, () => fqdn);
+    if (Option.isSome(target)) {
+      throw new Error(
+        `unexpected target for ${JSON.stringify(fqdn)}: ${target.value.host}`,
+      );
+    }
+  }
+});
+
+Deno.test("a throwing FQDN reader falls through to no target", () => {
+  const target = resolveTarget(envOf({}), noFile, () => {
+    throw new Error("hostname failed");
+  });
+  if (Option.isSome(target)) throw new Error("expected none");
+});
+
+Deno.test("Coder workspace from env wins over OPENCODE_PUBLIC_URL and DF_PUBLIC_HOST", async () => {
+  const target = resolveTarget(
+    envOf({
+      CODER_WORKSPACE_NAME: "for-tasks-4",
+      OPENCODE_PUBLIC_URL: "https://box.exe.xyz:4098",
+      OPENCODE_SERVE_PORT: "4097",
+      DF_PUBLIC_HOST: "df.example.test",
+    }),
+    noFile,
+    () => "fqdn.example.test",
+  );
+  const resolved = expectHost(target, "for-tasks-4.coder");
+  if (resolved.scheme !== undefined || resolved.opencodeBase !== undefined) {
+    throw new Error("Coder target must not carry a scheme override or Gate O");
+  }
+  eq(
+    await run(translate("http://localhost:4097/", target, "4097")),
+    "http://for-tasks-4.coder:4097/",
+  );
+});
+
+Deno.test("Coder workspace from agent.conf wins over OPENCODE_PUBLIC_URL", () => {
+  const target = resolveTarget(
+    envOf({ OPENCODE_PUBLIC_URL: "https://box.exe.xyz:4098" }),
+    () => 'CODER_WORKSPACE_NAME="for-tasks-5"\n',
+    noFqdn,
+  );
+  expectHost(target, "for-tasks-5.coder");
+});
+
+Deno.test("OPENCODE_PUBLIC_URL wins over DF_PUBLIC_HOST and the FQDN reader", () => {
+  const target = resolveTarget(
+    envOf({
+      OPENCODE_PUBLIC_URL: "https://box.exe.xyz:4098",
+      DF_PUBLIC_HOST: "df.example.test",
+    }),
+    noFile,
+    () => "fqdn.example.test",
+  );
+  expectHost(target, "box.exe.xyz");
+});
+
+Deno.test("DF_PUBLIC_HOST wins over the FQDN reader", () => {
+  const target = resolveTarget(
+    envOf({ DF_PUBLIC_HOST: "df.example.test" }),
+    noFile,
+    () => "fqdn.example.test",
+  );
+  expectHost(target, "df.example.test");
+});
+
+Deno.test("an unparseable OPENCODE_PUBLIC_URL falls through to DF_PUBLIC_HOST", () => {
+  const target = resolveTarget(
+    envOf({
+      OPENCODE_PUBLIC_URL: "not a url",
+      DF_PUBLIC_HOST: "df.example.test",
+    }),
+    noFile,
+    noFqdn,
+  );
+  expectHost(target, "df.example.test");
+});
+
+Deno.test("an unparseable OPENCODE_PUBLIC_URL falls through to the FQDN reader", () => {
+  const target = resolveTarget(
+    envOf({ OPENCODE_PUBLIC_URL: "http://[oops" }),
+    noFile,
+    () => "fqdn.example.test",
+  );
+  expectHost(target, "fqdn.example.test");
+});
+
+Deno.test("an unparseable OPENCODE_PUBLIC_URL with no fallback gives no target", () => {
+  const target = resolveTarget(
+    envOf({ OPENCODE_PUBLIC_URL: "not a url" }),
+    noFile,
+    noFqdn,
+  );
+  if (Option.isSome(target)) throw new Error("expected none");
+});
+
+Deno.test("no source at all gives no target", () => {
+  if (Option.isSome(resolveTarget(envOf({}), noFile, noFqdn))) {
+    throw new Error("expected none");
+  }
+});
