@@ -64,7 +64,7 @@ micro = "latest"
 node = "26.15.0"
 # OpenCode 2. Exact pin: a major-only request ("2") fails to resolve under
 # locked installs. Bump explicitly with `mise lock --global` after editing.
-opencode = "2.5.1"
+opencode = "2.6.4"
 # The repo's lint and format hooks invoke `pnpm exec`. Without a request here
 # mise has two pnpm builds installed and no way to choose one, so every `pnpm`
 # call dies before running — which silently pushes commits onto --no-verify.
