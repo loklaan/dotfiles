@@ -100,20 +100,53 @@ such as `"latest"` or `"1"` moves only when the lock is bumped.
 `minimum_release_age = "4d"` holds back fuzzy requests that resolve to a
 release less than 4 days old. Exact pins are not filtered.
 
-Run every mise command below against the repo copy, not the live
-`~/.config/mise`, from a directory outside any project:
+Run every mise command against the repo copy, not live `~/.config/mise`,
+from a directory outside any project:
 
-```
-export MISE_GLOBAL_CONFIG_FILE="$PWD/chezmoi/src/private_dot_config/mise/config.toml"
+```bash
+SRC="$(dirname "$(chezmoi source-path ~/.config/mise/config.toml)")"
+export MISE_CONFIG_DIR="$SRC"
 cd "$(mktemp -d)"
 ```
 
+`MISE_GLOBAL_CONFIG_FILE` is NOT sufficient: mise still loads the live
+`~/.config/mise/config.toml` at higher precedence and can resolve the wrong
+pin. `MISE_CONFIG_DIR` pointing at the source dir makes it the only global
+config. Never delete `mise.lock`; it is the locked install's source of truth.
+
 **Procedure:**
 
-1. `mise lock --global --bump --dry-run --json` lists the version changes a
-   bump would make to the lock. It prints `[]` when nothing moves.
+1. `mise lock --global --bump --dry-run --json` lists fuzzy (`latest`/prefix)
+   version changes. It prints `[]` when nothing moves. Exact pins are never
+   moved by `--bump`.
 2. `mise outdated --bump` lists exact pins that have newer releases.
 3. Record: tool name, request, locked version, latest version, behind (yes/no).
+
+**Bumping an exact pin (e.g. `opencode`):**
+
+1. Edit the pin in `$SRC/config.toml` (e.g. `opencode = "2.6.4"`).
+2. Lock only that tool: `mise lock --global opencode`. Bare
+   `mise lock --global` also refreshes/bumps other `latest` tools; and
+   `mise lock --global opencode@X` updates the lock without rewriting the
+   exact pin, causing a request/lock mismatch.
+3. Install before applying: `mise install --locked`. Verify with
+   `mise exec -- opencode --version`.
+4. Check the lock installs from an empty data dir using a temp projection where
+   `.mise` is a real directory, not the source symlink:
+   ```bash
+   tmp=$(mktemp -d)
+   cp "$SRC/config.toml" "$SRC/mise.lock" "$tmp/"
+   cp -a "$SRC/dot_mise" "$tmp/.mise"
+   MISE_CONFIG_DIR="$tmp" MISE_DATA_DIR="$(mktemp -d)" mise install --locked --dry-run
+   ```
+5. Only then `chezmoi apply` (deploys live config/lock), and restart the
+   affected daemon (e.g. `pitchfork restart df-opencode-serve`). Never apply
+   before the new version is installed: the live config selects it, shims
+   fail `Tool not installed`/`Missing tool version`, and the watched daemon
+   crash-loops. The install-dir watch can restart onto the old pin before
+   apply, so an explicit restart after apply is required. Never run
+   `mise upgrade --bump` for repo pins: it rewrites config files (live config
+   if unisolated).
 
 ### 4. Homebrew formulae and casks
 
@@ -255,13 +288,14 @@ Present a single markdown table grouped by source:
    - **Commit-pinned externals:** replace the old SHA in the URL with the full
      40-character new SHA. Keep the `# renovate:` comment above it.
    - **Tag-pinned externals:** replace the old tag with the new tag.
-   - **Mise tools:** to move a fuzzy request (`"latest"`, `"1"`), run
-     `mise lock --global --bump` with `MISE_GLOBAL_CONFIG_FILE` set as in
-     section 3. To change an exact pin, edit the request in `config.toml`, then
-     run `mise lock --global` the same way. Always commit `config.toml` and
-     `mise.lock` together: in locked mode a request with no lock entry fails
-     to install. Then check that the lock installs from an empty data dir:
-     `MISE_DATA_DIR=$(mktemp -d) mise install --locked --dry-run`.
+   - **Mise tools:** set `MISE_CONFIG_DIR` to the source mise dir as in
+     section 3. Fuzzy requests (`"latest"`, `"1"`): `mise lock --global --bump`
+     (leaves exact pins unchanged). Exact pin: edit `config.toml`, then
+     `mise lock --global <tool>` (named tool only). Always commit
+     `config.toml` and `mise.lock` together, install `--locked` before
+     `chezmoi apply`, verify the binary, and restart the affected daemon. See
+     section 3 for the empty-data-dir projection check (the source `.mise`
+     symlink is refused).
    - **Brew/Linux packages:** no file edit needed (not version-pinned), but
      remove deprecated entries if the user agrees.
    - **opencode model pins:** replace the ID string in place. Preserve
