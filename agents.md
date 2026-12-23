@@ -36,6 +36,8 @@ survive changes to the tools.
   [`rules/git-commits.md`](.agents/rules/git-commits.md).
 - **Docs are not specs.** Verify behaviour claims against source. See
   [`rules/behaviour-claims.md`](.agents/rules/behaviour-claims.md).
+- **Scratch files live in `.scratches/`** — never `/tmp`. See
+  [`rules/scratch.md`](.agents/rules/scratch.md).
 
 ## Where the detail lives
 

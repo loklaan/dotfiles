@@ -28,6 +28,7 @@ export interface Index {
 /** Directories that never carry repository content worth checking. */
 export const SKIP_DIRECTORIES = new Set([
   ".git",
+  ".scratches",
   ".slim",
   "node_modules",
   "dist",
