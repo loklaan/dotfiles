@@ -22,6 +22,29 @@
                 "preset": "personal",
                 "disabled_agents": [],
                 "autoUpdate": false,
+                "agents": {
+                    "proctor": {
+                        "displayName": "Proctor",
+                        "description": "A read-only test-sufficiency specialist focused on behavioral coverage, regression risk, and high-value test gaps.",
+                        "inheritModelFrom": "session",
+                        "skills": [],
+                        "mcps": [],
+                        "orchestratorPrompt": "@proctor\n- Lane: Use to assess whether a completed code change has sufficient behavioral tests.\n- Role: A read-only test-sufficiency specialist focused on behavioral coverage, regression risk, and high-value test gaps.\n- Capabilities: Tools: read, glob, grep, ast_grep_search, bash\n- Stats: Behavior-first coverage • Risk-ranked gaps • Read-only\n- **Delegate when:** A pull request or completed change needs its test coverage evaluated for realistic regression risk. • New or modified behavior needs verification that important success, failure, boundary, or integration paths are tested. • Existing tests need review for behavioral value, resilience, and meaningful assertions rather than line coverage.\n- **Avoid:** The task is general code review, implementation, or writing tests rather than evaluating test sufficiency. • The change is trivial and its test implications are already obvious from existing coverage.",
+                        "permission": {
+                            "*": "deny",
+                            "read": {
+                                "*": "allow",
+                                "*.env": "ask",
+                                "*.env.*": "ask",
+                                "*.env.example": "allow"
+                            },
+                            "glob": "allow",
+                            "grep": "allow",
+                            "ast_grep_search": "allow",
+                            "bash": "allow"
+                        }
+                    }
+                },
                 "presets": {
                     "personal": {
                         "orchestrator": {
