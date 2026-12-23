@@ -5,10 +5,12 @@
 // mise task. Contract:
 //   1. probe `mise` and `chezmoi` on PATH (fatal if absent)
 //   2. resolve the source dir via `chezmoi source-path`
-//   3. `mise lock --global --bump` with MISE_GLOBAL_CONFIG_FILE pointing at
-//      <source>/private_dot_config/mise/config.toml, so the bumped mise.lock is
-//      written next to it, in the repo. The config's minimum_release_age holds
-//      back releases younger than 4 days.
+//   3. `mise lock --global --bump` with MISE_CONFIG_DIR pointing at
+//      <source>/private_dot_config/mise, so the bumped mise.lock is written
+//      next to it, in the repo. This makes the source config the ONLY global
+//      config: MISE_GLOBAL_CONFIG_FILE alone still lets live
+//      ~/.config/mise/config.toml load at higher precedence. The config's
+//      minimum_release_age holds back releases younger than 4 days.
 //   4. `mise install --locked -y` against the same config
 //   5. propagate the first non-zero exit code verbatim
 // The next `chezmoi apply` (df-task-update runs one straight after) copies the
@@ -72,7 +74,7 @@ const fatal = (msg: string): never => {
 const DESCRIPTION =
   `Bumps the global mise lock in the chezmoi source repo, then installs it.
   Runs \`mise lock --global --bump\` and \`mise install --locked\` with
-  MISE_GLOBAL_CONFIG_FILE set to the source copy of the mise config, so the
+  MISE_CONFIG_DIR set to the source mise config directory, so the
   new mise.lock lands in the repo (commit it) and the next chezmoi apply
   deploys it. Requests such as "latest" move; exact pins do not. Releases
   younger than the config's minimum_release_age are skipped.`;
@@ -169,7 +171,7 @@ const program: Effect.Effect<
       .exitCode(
         ChildProcess.make("mise", [...args], {
           cwd: dirOf(config),
-          env: { MISE_GLOBAL_CONFIG_FILE: config },
+          env: { MISE_CONFIG_DIR: dirOf(config) },
           extendEnv: true,
           stdout: "inherit",
           stderr: "inherit",
@@ -286,7 +288,7 @@ const callOf = (command: unknown): Call => {
     command: c.command ?? "",
     args: c.args ?? [],
     cwd: c.options?.cwd,
-    config: c.options?.env?.MISE_GLOBAL_CONFIG_FILE,
+    config: c.options?.env?.MISE_CONFIG_DIR,
   };
 };
 
@@ -430,7 +432,7 @@ Deno.test(
     const { layer, calls } = mockSpawner(() => 0);
     const code = await Effect.runPromise(program.pipe(Effect.provide(layer)));
     assertEq(code, 0, "exit code");
-    const config = `${SOURCE}/private_dot_config/mise/config.toml`;
+    const config = `${SOURCE}/private_dot_config/mise`;
     const steps = calls.filter((call) =>
       call.command === "mise" && !isProbe(call)
     );
