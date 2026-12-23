@@ -17,7 +17,32 @@ SITES_ENABLED="/etc/nginx/sites-enabled"
 
 # The set of site configs we manage. Files that rendered empty (gated off by
 # a profile flag) are skipped — their symlinks are removed if present.
-MANAGED_SITES="opencode mcpproxy exe-index"
+# Array, not a space-separated string: script-prelude sets IFS to newline/tab,
+# so an unquoted string would stay one word and the loops below would skip
+# every site.
+MANAGED_SITES=(opencode mcpproxy exe-index)
+
+# Listen ports named by a rendered nginx config, one per line.
+listen_ports() {
+  sed -nE 's/^[[:space:]]*listen[[:space:]]+([^;[:space:]]+).*/\1/p' "$1" |
+    while IFS= read -r spec; do
+      port="${spec##*:}"
+      case "$port" in
+        '' | *[!0-9]*) ;;
+        *) printf '%s\n' "$port" ;;
+      esac
+    done | sort -u
+}
+
+# True when port $1 is held by a listener other than nginx. nginx holding it
+# means the site is already served (e.g. legacy migration with nginx up).
+port_held_by_other() {
+  local port="$1" owners
+  owners=$(sudo ss -ltnpH "sport = :${port}" 2>/dev/null || true)
+  [ -n "$owners" ] || return 1
+  grep -q 'users:(("nginx"' <<<"$owners" && return 1
+  return 0
+}
 
 main() {
   if [ ! -d "$SRC_DIR" ]; then
@@ -44,7 +69,7 @@ main() {
   # Older renders named the site without ".conf" (sites-enabled/opencode ->
   # sites-available/opencode). Those entries are no longer managed; remove
   # them or a stale proxy block survives every rename and keeps its old port.
-  for site in $MANAGED_SITES; do
+  for site in "${MANAGED_SITES[@]}"; do
     legacy_link="${SITES_ENABLED}/${site}"
     legacy_src="${SITES_AVAILABLE}/${site}"
     if [ -L "$legacy_link" ] || [ -e "$legacy_link" ]; then
@@ -57,7 +82,7 @@ main() {
     fi
   done
 
-  for site in $MANAGED_SITES; do
+  for site in "${MANAGED_SITES[@]}"; do
     src="${SRC_DIR}/${site}.conf"
     dst="${SITES_AVAILABLE}/${site}.conf"
     link="${SITES_ENABLED}/${site}.conf"
@@ -74,6 +99,19 @@ main() {
         log_detail "Removed stale site: ${site} (gated off)"
       fi
       continue
+    fi
+
+    # `nginx -t` does not detect a port already bound by another process, and
+    # the reload then fails while the old config keeps serving. Skip a site
+    # whose port is owned by a non-nginx listener (e.g. a local proxy on 8000)
+    # instead of poisoning every other site's reload.
+    if [ ! -L "$link" ] && [ ! -e "$link" ]; then
+      for port in $(listen_ports "$src"); do
+        if port_held_by_other "$port"; then
+          log_warn "Skipping ${site}.conf — port ${port} is already in use"
+          continue 2
+        fi
+      done
     fi
 
     # Install the rendered config (only write if changed to avoid noise).
