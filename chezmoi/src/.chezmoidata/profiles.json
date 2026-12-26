@@ -80,7 +80,7 @@
                             "mcps": []
                         },
                         "designer": {
-                            "model": "opencode-go/glm-5.4",
+                            "model": "opencode-go/deepseek-v4.1-flash",
                             "skills": [],
                             "mcps": []
                         },
@@ -118,7 +118,7 @@
                             "variant": "high"
                         },
                         "designer": {
-                            "model": "opencode-go/glm-5.4"
+                            "model": "opencode-go/deepseek-v4.1-flash"
                         },
                         "fixer": {
                             "model": "opencode-go/deepseek-v4.1-flash",
