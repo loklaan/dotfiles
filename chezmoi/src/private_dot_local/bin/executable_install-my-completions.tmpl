@@ -1,4 +1,4 @@
-#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --no-prompt --allow-run --allow-read --allow-write --allow-env --allow-sys=uid
+#!/usr/bin/env -S DENO_NO_PACKAGE_JSON=1 deno run -q --no-prompt --allow-run --allow-read --allow-write --allow-env --allow-sys=uid,gid
 
 // install-my-completions — generate zsh completions for managed CLI tools.
 //
@@ -25,7 +25,7 @@
 //   --allow-read             FileSystem.exists / temp + directory reads
 //   --allow-write            FileSystem makeDirectory / temp file / rename / remove
 //   --allow-env              Config (HOME/PATH) + child-process env inheritance
-//   --allow-sys=uid          FileSystem.exists -> Node fs.access calls uid()
+//   --allow-sys=uid,gid      Node compat (FileSystem.exists -> fs.access, os info) reads uid()/gid()
 // The @effect/platform-node import is dynamic (import.meta.main path only) so the
 // offline `deno test` stays hermetic and permission-free.
 
