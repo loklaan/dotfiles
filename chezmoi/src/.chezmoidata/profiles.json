@@ -43,6 +43,26 @@
                             "ast_grep_search": "allow",
                             "bash": "allow"
                         }
+                    },
+                    "janitor": {
+                        "displayName": "Janitor",
+                        "description": "A standalone, read-only maintenance auditor for repository maintainability.",
+                        "inheritModelFrom": "session",
+                        "skills": [],
+                        "mcps": [],
+                        "orchestratorPrompt": "@janitor\n- Lane: Use when the repository is getting harder to change.\n- Role: A read-only maintenance auditor for repository maintainability.\n- Capabilities: Tools: read, glob, grep, ast_grep_search\n- Stats: Evidence-first audit • Value-gated cleanup • Read-only\n- **Delegate when:** Repository change cost is rising due to duplicated behavior, dead paths, tangled ownership, oversized or mixed-responsibility modules, or stale scaffolding. • A substantial refactor, migration, or release needs a read-only maintainability audit that prioritizes worthwhile cleanup.\n- **Avoid:** Feature implementation, a concrete bug fix, security or performance review, or executing cleanup. • Formatting, stylistic preference, naming bikeshedding, or speculative abstraction without demonstrated maintenance cost. • The exact small cleanup is already known and needs an implementer rather than an audit.",
+                        "permission": {
+                            "*": "deny",
+                            "read": {
+                                "*": "allow",
+                                "*.env": "ask",
+                                "*.env.*": "ask",
+                                "*.env.example": "allow"
+                            },
+                            "glob": "allow",
+                            "grep": "allow",
+                            "ast_grep_search": "allow"
+                        }
                     }
                 },
                 "presets": {
